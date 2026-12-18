@@ -261,6 +261,10 @@ export const LockScreen: React.FC = () => {
             </button>
           </div>
         )}
+
+        <p className="pt-2 text-center text-[10px] tracking-wide text-[var(--pv-text-muted)]">
+          POLICE VAULT · Developed by CODELANCER CYBER SECURITY AND FORENSICS PVT. LTD.
+        </p>
       </div>
     </div>
   );

@@ -3,11 +3,14 @@ import {
   ArrowUp,
   Camera,
   Contrast,
+  Crop,
   FileImage,
+  FileOutput,
   PlusSquare,
   RotateCw,
   Save,
   ScanText,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -29,12 +32,17 @@ export const ScannerScreen: React.FC = () => {
     addScanFile,
     addSyntheticScanPage,
     rotateScanPage,
+    cropScanPage,
+    denoiseScanPage,
     enhanceScanPage,
     moveScanPageUp,
     removeScanPage,
     runOfflineOcr,
+    exportSearchableScanPdf,
     saveScanSession,
+    enqueueImportFiles,
     navigate,
+    can,
   } = useVault();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -119,7 +127,6 @@ export const ScannerScreen: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Capture Bar */}
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-[var(--pv-border)]/70 bg-[var(--pv-surface)] p-3.5">
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -137,7 +144,7 @@ export const ScannerScreen: React.FC = () => {
             className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-fill)] px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-[var(--pv-text)]"
           >
             <FileImage className="h-4 w-4 text-[var(--pv-primary)]" />
-            <span>Add Photos</span>
+            <span>Add Photos / PDF</span>
           </button>
 
           <button
@@ -152,12 +159,18 @@ export const ScannerScreen: React.FC = () => {
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*"
+            accept="image/*,.pdf"
             multiple
             className="hidden"
             onChange={(e) => {
               const files = Array.from(e.target.files ?? []);
-              files.forEach((f) => void addScanFile(f));
+              const pdfs = files.filter((f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
+              const images = files.filter((f) => !pdfs.includes(f));
+              images.forEach((f) => void addScanFile(f));
+              if (pdfs.length > 0) {
+                enqueueImportFiles(pdfs, 'ScannerPDF');
+                navigate({ name: 'incoming_share' });
+              }
               e.target.value = '';
             }}
           />
@@ -168,7 +181,6 @@ export const ScannerScreen: React.FC = () => {
         </span>
       </section>
 
-      {/* Camera Viewfinder */}
       {cameraOpen && (
         <section className="space-y-3 rounded-[18px] border border-[var(--pv-primary)]/45 bg-[var(--pv-surface)] p-4">
           <div className="flex items-center justify-between">
@@ -184,7 +196,7 @@ export const ScannerScreen: React.FC = () => {
           {cameraError ? (
             <DisclaimerBanner
               tone="warning"
-              text={`${cameraError} Use "Add Photos" or "Sample Page" instead.`}
+              text={`${cameraError} Use "Add Photos / PDF" or "Sample Page" instead.`}
             />
           ) : (
             <div className="space-y-3">
@@ -211,13 +223,12 @@ export const ScannerScreen: React.FC = () => {
         <EmptyVaultState
           icon={<ScanText className="h-5 w-5" />}
           title="Scan queue is empty"
-          description="Capture document pages via camera, pick image files, or insert the sample verification page to run OCR."
+          description="Capture pages via camera, pick images or PDFs, or insert the sample verification page to run EN/HI/MR OCR and export DOCX/Searchable PDF."
         />
       ) : (
         <div className="grid gap-5 lg:grid-cols-12">
-          {/* Page Strip */}
           <div className="space-y-2.5 lg:col-span-4">
-            <SectionHeader title="Pages" subtitle="Rotate, enhance contrast & reorder" />
+            <SectionHeader title="Pages" subtitle="Rotate, crop, denoise, contrast & reorder" />
             <div className="space-y-2">
               {scanPages.map((pg, idx) => {
                 const isSelected = selectedPage?.pageId === pg.pageId;
@@ -244,7 +255,7 @@ export const ScannerScreen: React.FC = () => {
                         {pg.rotationDeg}° {pg.enhanced ? '· Enhanced' : ''}
                         {pg.ocrOutput ? ` · ${pg.ocrOutput.rawText.length} chars` : ''}
                       </div>
-                      <div className="mt-1.5 flex items-center gap-1.5">
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1">
                         <button
                           type="button"
                           title="Rotate 90°"
@@ -255,6 +266,28 @@ export const ScannerScreen: React.FC = () => {
                           className="flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--pv-fill)] text-[var(--pv-text-secondary)] hover:text-[var(--pv-primary)]"
                         >
                           <RotateCw className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Crop Borders (6%)"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void cropScanPage(pg.pageId);
+                          }}
+                          className="flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--pv-fill)] text-[var(--pv-text-secondary)] hover:text-[var(--pv-primary)]"
+                        >
+                          <Crop className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Denoise & Deskew"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void denoiseScanPage(pg.pageId, 0);
+                          }}
+                          className="flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--pv-fill)] text-[var(--pv-text-secondary)] hover:text-[var(--pv-primary)]"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
                         </button>
                         <button
                           type="button"
@@ -298,7 +331,6 @@ export const ScannerScreen: React.FC = () => {
             </div>
           </div>
 
-          {/* Preview + OCR Panel */}
           <div className="space-y-4 lg:col-span-8">
             {selectedPage && (
               <div className="overflow-hidden rounded-[18px] border border-[var(--pv-border)]/70 bg-[var(--pv-surface)] p-4">
@@ -337,6 +369,11 @@ export const ScannerScreen: React.FC = () => {
                   <div className="font-mono-tabular mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--pv-text-muted)]">
                     <span>Engine: {selectedPage.ocrOutput.engineUsed}</span>
                     <span>
+                      {selectedPage.ocrOutput.scriptStyle === 'HANDWRITTEN_EXPERIMENTAL'
+                        ? 'Script: Handwritten (Experimental)'
+                        : 'Script: Printed Text Likely'}
+                    </span>
+                    <span>
                       Confidence:{' '}
                       {selectedPage.ocrOutput.avgConfidence >= 0
                         ? `${Math.round(selectedPage.ocrOutput.avgConfidence * 100)}%`
@@ -363,15 +400,26 @@ export const ScannerScreen: React.FC = () => {
                 </div>
               </IosGroupedSection>
 
-              <button
-                type="button"
-                onClick={() => void handleSave()}
-                disabled={saving}
-                className="ios-press flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[14px] bg-[var(--pv-emerald)] px-4 py-2.5 text-xs font-semibold text-[#090B0F] disabled:opacity-50"
-              >
-                <Save className="h-4 w-4" />
-                <span>{saving ? 'Encrypting…' : 'Save Originals + OCR to Vault'}</span>
-              </button>
+              <div className="flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => void exportSearchableScanPdf(docTitle)}
+                  disabled={!can('EXPORT')}
+                  className="ios-press flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-[14px] bg-[var(--pv-fill)] px-4 py-2.5 text-xs font-semibold text-[var(--pv-text)] disabled:opacity-40"
+                >
+                  <FileOutput className="h-4 w-4 text-[var(--pv-primary)]" />
+                  <span>Export Searchable PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSave()}
+                  disabled={saving || !can('CREATE')}
+                  className="ios-press flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-[14px] bg-[var(--pv-emerald)] px-4 py-2.5 text-xs font-semibold text-[#090B0F] disabled:opacity-50"
+                >
+                  <Save className="h-4 w-4" />
+                  <span>{saving ? 'Encrypting…' : 'Save Originals + OCR to Vault'}</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

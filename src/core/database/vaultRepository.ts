@@ -11,14 +11,19 @@ import {
   type ForensicRecordEntity,
   type ImportRecordEntity,
   type OcrResultEntity,
+  type OsintResearchEntity,
+  type RbacPolicySettings,
+  type RbacUserEntity,
   type RegisterEntity,
   type RegisterRowEntity,
   type TemplateEntity,
+  type TemplateFieldDef,
   type WorkflowTaskEntity,
 } from '../types';
 import { captureTimestamp, formatUtcDisplay, newId } from '../timeAndId';
 import { decryptVaultBytes, encryptVaultBytes, sha256Bytes, sha256Text } from '../security/crypto';
 import { createNextAuditEvent } from '../security/auditLogger';
+import { buildDefaultRbacUsers, DEFAULT_RBAC_POLICY } from '../security/rbacManager';
 import {
   inspectIncomingFile,
   MAX_DOC_BYTES,
@@ -27,8 +32,10 @@ import {
   type SanitizedImportReport,
 } from '../security/importSanitizer';
 import {
+  deleteBlobByPath,
   getAllBlobRecords,
   readVaultBlobBytes,
+  restoreEncryptedBlob,
   verifyObjectIntegrity,
   writeDerivativeBlob,
   writeOriginalBlob,
@@ -63,6 +70,9 @@ export interface VaultDatabaseState {
   forensicDatasets: ForensicDatasetEntity[];
   forensicRecords: ForensicRecordEntity[];
   audioNotes: AudioNoteEntity[];
+  rbacUsers: RbacUserEntity[];
+  rbacPolicy: RbacPolicySettings;
+  osintResearch: OsintResearchEntity[];
 }
 
 export interface ImportedFileOutcome {
@@ -89,6 +99,9 @@ export function createEmptyDatabase(): VaultDatabaseState {
     forensicDatasets: [],
     forensicRecords: [],
     audioNotes: [],
+    rbacUsers: [],
+    rbacPolicy: { ...DEFAULT_RBAC_POLICY },
+    osintResearch: [],
   };
 }
 
@@ -137,6 +150,18 @@ export async function ensureSeededDatabase(state: VaultDatabaseState): Promise<V
   }
   if (next.registers.length === 0) {
     next = { ...next, registers: buildDefaultRegisters() };
+    changed = true;
+  }
+  if (!next.rbacUsers || next.rbacUsers.length === 0) {
+    next = { ...next, rbacUsers: buildDefaultRbacUsers('Duty Officer', 'Station Unit-01') };
+    changed = true;
+  }
+  if (!next.rbacPolicy) {
+    next = { ...next, rbacPolicy: { ...DEFAULT_RBAC_POLICY } };
+    changed = true;
+  }
+  if (!next.osintResearch) {
+    next = { ...next, osintResearch: [] };
     changed = true;
   }
   if (changed) {
@@ -899,7 +924,7 @@ export async function addRegisterRow(
     serialNo: nextSerial,
     valuesJson: JSON.stringify(values),
     editedAt: now,
-    historyJson: JSON.stringify([`Created by ${actor} at ${formatUtcDisplay(now)}`]),
+    historyJson: JSON.stringify([]),
   };
   let next: VaultDatabaseState = {
     ...state,
@@ -916,8 +941,10 @@ export async function createCustomTemplate(
   category: string,
   body: string,
   actor: string,
+  fieldsOverride?: TemplateFieldDef[],
+  scope: TemplateEntity['scope'] = 'PERSONAL',
 ): Promise<VaultDatabaseState> {
-  const fields = detectFields(body);
+  const fields = fieldsOverride && fieldsOverride.length > 0 ? fieldsOverride : detectFields(body);
   const checksum = await sha256Text(body);
   const tpl: TemplateEntity = {
     templateId: newId('tpl'),
@@ -930,12 +957,13 @@ export async function createCustomTemplate(
     bodyTemplate: body,
     fieldsJson: JSON.stringify(fields),
     isBuiltIn: false,
+    scope,
   };
   let next: VaultDatabaseState = {
     ...state,
     templates: [...state.templates, tpl],
   };
-  next = await appendAudit(next, actor, 'CREATE', tpl.templateId, `Created custom template '${tpl.name}'`);
+  next = await appendAudit(next, actor, 'CREATE', tpl.templateId, `Created custom template '${tpl.name}' (${scope})`);
   persistDatabaseState(next);
   return next;
 }
@@ -1184,4 +1212,252 @@ export async function verifyBackupRestoreDrill(
     persistDatabaseState(next);
     return { state: next, message: msg, ok: false };
   }
+}
+
+export async function importEncryptedBackupArchive(
+  state: VaultDatabaseState,
+  archiveBytes: Uint8Array,
+  actor: string,
+): Promise<{ state: VaultDatabaseState; message: string; ok: boolean }> {
+  try {
+    const plainZip = await decryptVaultBytes(archiveBytes);
+    const zip = await JSZip.loadAsync(plainZip);
+    const dbEntry = zip.file('vault_db.json');
+    const manifestEntry = zip.file('manifest.txt');
+    if (!dbEntry || !manifestEntry) {
+      throw new Error('Archive missing vault_db.json or manifest.txt');
+    }
+    const importedDb = JSON.parse(await dbEntry.async('string')) as Partial<VaultDatabaseState>;
+    let blobsRestored = 0;
+    for (const [entryPath, fileObj] of Object.entries(zip.files)) {
+      if (!fileObj.dir && entryPath.startsWith('files/')) {
+        const relPath = entryPath.slice('files/'.length);
+        const encBytes = await fileObj.async('uint8array');
+        await restoreEncryptedBlob(relPath, encBytes);
+        blobsRestored += 1;
+      }
+    }
+
+    const mergeById = <T>(existing: T[], incoming: T[] | undefined, keyFn: (x: T) => string): T[] => {
+      if (!incoming || incoming.length === 0) return existing;
+      const seen = new Set(existing.map(keyFn));
+      const extras = incoming.filter((item) => !seen.has(keyFn(item)));
+      return [...extras, ...existing];
+    };
+
+    let next: VaultDatabaseState = {
+      ...state,
+      cases: mergeById(state.cases, importedDb.cases, (c) => c.caseId),
+      documents: mergeById(state.documents, importedDb.documents, (d) => d.docId),
+      documentVersions: mergeById(state.documentVersions, importedDb.documentVersions, (v) => v.versionId),
+      evidenceItems: mergeById(state.evidenceItems, importedDb.evidenceItems, (e) => e.evidenceId),
+      evidenceCaptures: mergeById(state.evidenceCaptures, importedDb.evidenceCaptures, (c) => c.captureId),
+      ocrResults: mergeById(state.ocrResults, importedDb.ocrResults, (o) => o.ocrId),
+      templates: mergeById(state.templates, importedDb.templates, (t) => t.templateId),
+      registerRows: mergeById(state.registerRows, importedDb.registerRows, (r) => r.rowId),
+      workflowTasks: mergeById(state.workflowTasks, importedDb.workflowTasks, (w) => w.taskId),
+      audioNotes: mergeById(state.audioNotes, importedDb.audioNotes, (a) => a.noteId),
+      osintResearch: mergeById(state.osintResearch ?? [], importedDb.osintResearch, (r) => r.researchId),
+    };
+    const msg = `Device-to-device .pvault merge complete: restored ${blobsRestored} encrypted blob(s); duplicates preserved safely.`;
+    next = await appendAudit(next, actor, 'BACKUP_IMPORT', 'pvault_transfer', msg, 'SUCCESS');
+    persistDatabaseState(next);
+    return { state: next, message: msg, ok: true };
+  } catch (err) {
+    const msg = `Encrypted package import failed: ${err instanceof Error ? err.message : 'decrypt error'}`;
+    const next = await appendAudit(state, actor, 'BACKUP_IMPORT', 'pvault_transfer', msg, 'FAILED');
+    persistDatabaseState(next);
+    return { state: next, message: msg, ok: false };
+  }
+}
+
+export async function toggleDocumentFavorite(
+  state: VaultDatabaseState,
+  docId: string,
+  actor: string,
+): Promise<VaultDatabaseState> {
+  const target = state.documents.find((d) => d.docId === docId);
+  if (!target) return state;
+  const nextFav = !target.isFavorite;
+  let next: VaultDatabaseState = {
+    ...state,
+    documents: state.documents.map((d) => (d.docId === docId ? { ...d, isFavorite: nextFav } : d)),
+  };
+  next = await appendAudit(next, actor, 'EDIT', docId, `${nextFav ? 'Starred' : 'Unstarred'} document '${target.title}'`);
+  persistDatabaseState(next);
+  return next;
+}
+
+export async function setDocumentFolder(
+  state: VaultDatabaseState,
+  docId: string,
+  folder: string,
+  actor: string,
+): Promise<VaultDatabaseState> {
+  const target = state.documents.find((d) => d.docId === docId);
+  if (!target) return state;
+  const cleanFolder = folder.trim() || 'General';
+  let next: VaultDatabaseState = {
+    ...state,
+    documents: state.documents.map((d) => (d.docId === docId ? { ...d, folder: cleanFolder } : d)),
+  };
+  next = await appendAudit(next, actor, 'EDIT', docId, `Moved document '${target.title}' to folder '${cleanFolder}'`);
+  persistDatabaseState(next);
+  return next;
+}
+
+export async function secureDeleteDocument(
+  state: VaultDatabaseState,
+  docId: string,
+  reason: string,
+  actor: string,
+): Promise<{ state: VaultDatabaseState; deleted: boolean; message: string }> {
+  const doc = state.documents.find((d) => d.docId === docId);
+  if (!doc) return { state, deleted: false, message: 'Document not found.' };
+
+  if (doc.caseId) {
+    const linkedCase = state.cases.find((c) => c.caseId === doc.caseId);
+    if (linkedCase?.legalHold) {
+      const msg = `Blocked secure deletion of '${doc.title}': linked case ${linkedCase.crNo} is under Legal Hold.`;
+      const next = await appendAudit(state, actor, 'DELETE', docId, msg, 'DENIED');
+      persistDatabaseState(next);
+      return { state: next, deleted: false, message: msg };
+    }
+  }
+
+  const versions = state.documentVersions.filter((v) => v.docId === docId);
+  await deleteBlobByPath(doc.originalPath);
+  for (const v of versions) {
+    await deleteBlobByPath(v.filePath);
+  }
+
+  let next: VaultDatabaseState = {
+    ...state,
+    documents: state.documents.filter((d) => d.docId !== docId),
+    documentVersions: state.documentVersions.filter((v) => v.docId !== docId),
+    ocrResults: state.ocrResults.filter((o) => o.docId !== docId),
+  };
+  const msg = `Securely deleted '${doc.title}' and ${versions.length} version blob(s). Reason: ${reason || 'Officer confirmed'}`;
+  next = await appendAudit(next, actor, 'DELETE', docId, msg, 'SUCCESS');
+  persistDatabaseState(next);
+  return { state: next, deleted: true, message: msg };
+}
+
+export async function addRegisterCustomColumn(
+  state: VaultDatabaseState,
+  registerId: string,
+  columnName: string,
+  actor: string,
+): Promise<VaultDatabaseState> {
+  const clean = columnName.trim();
+  if (!clean) return state;
+  const target = state.registers.find((r) => r.registerId === registerId);
+  if (!target) return state;
+  const cols = JSON.parse(target.columnsJson) as string[];
+  if (cols.some((c) => c.toLowerCase() === clean.toLowerCase())) return state;
+  const updatedCols = [...cols, clean];
+  let next: VaultDatabaseState = {
+    ...state,
+    registers: state.registers.map((r) =>
+      r.registerId === registerId ? { ...r, columnsJson: JSON.stringify(updatedCols) } : r,
+    ),
+  };
+  next = await appendAudit(next, actor, 'EDIT', registerId, `Added custom column '${clean}' to ${target.name}`);
+  persistDatabaseState(next);
+  return next;
+}
+
+export async function editRegisterRow(
+  state: VaultDatabaseState,
+  rowId: string,
+  updatedValues: Record<string, string>,
+  actor: string,
+): Promise<VaultDatabaseState> {
+  const row = state.registerRows.find((r) => r.rowId === rowId);
+  if (!row) return state;
+  const now = Date.now();
+  let history: unknown[] = [];
+  let prevValues: Record<string, string> = {};
+  try {
+    history = JSON.parse(row.historyJson) as unknown[];
+  } catch {
+    history = [];
+  }
+  try {
+    prevValues = JSON.parse(row.valuesJson) as Record<string, string>;
+  } catch {
+    prevValues = {};
+  }
+  const nextHistory = [{ editedAt: now, actor, previous: prevValues }, ...history];
+  let next: VaultDatabaseState = {
+    ...state,
+    registerRows: state.registerRows.map((r) =>
+      r.rowId === rowId
+        ? { ...r, valuesJson: JSON.stringify(updatedValues), editedAt: now, historyJson: JSON.stringify(nextHistory) }
+        : r,
+    ),
+  };
+  next = await appendAudit(next, actor, 'EDIT', `${row.registerId}#${row.serialNo}`, `Updated register row #${row.serialNo}`);
+  persistDatabaseState(next);
+  return next;
+}
+
+export async function upsertRbacUser(
+  state: VaultDatabaseState,
+  user: RbacUserEntity,
+  actor: string,
+): Promise<VaultDatabaseState> {
+  const exists = state.rbacUsers.some((u) => u.userId === user.userId);
+  const rbacUsers = exists
+    ? state.rbacUsers.map((u) => (u.userId === user.userId ? user : u))
+    : [user, ...state.rbacUsers];
+  let next: VaultDatabaseState = { ...state, rbacUsers };
+  next = await appendAudit(
+    next,
+    actor,
+    'RBAC',
+    user.userId,
+    `${exists ? 'Updated' : 'Provisioned'} user '${user.name}' (${user.roleLevel}, station=${user.station}, status=${user.status})`,
+  );
+  persistDatabaseState(next);
+  return next;
+}
+
+export async function updateRbacPolicy(
+  state: VaultDatabaseState,
+  policy: RbacPolicySettings,
+  actor: string,
+): Promise<VaultDatabaseState> {
+  let next: VaultDatabaseState = { ...state, rbacPolicy: policy };
+  next = await appendAudit(
+    next,
+    actor,
+    'POLICY',
+    'rbac_global_policy',
+    `Updated policy: export=${policy.allowExport}, transfer=${policy.allowDeviceTransfer}, mfa=${policy.mfaRequired}, retention=${policy.retentionDays}d`,
+  );
+  persistDatabaseState(next);
+  return next;
+}
+
+export async function upsertOsintResearch(
+  state: VaultDatabaseState,
+  item: OsintResearchEntity,
+  actor: string,
+): Promise<VaultDatabaseState> {
+  const existing = state.osintResearch ?? [];
+  const exists = existing.some((r) => r.researchId === item.researchId);
+  const osintResearch = exists
+    ? existing.map((r) => (r.researchId === item.researchId ? item : r))
+    : [item, ...existing];
+  let next: VaultDatabaseState = { ...state, osintResearch };
+  next = await appendAudit(
+    next,
+    actor,
+    'OSINT_RESEARCH',
+    item.researchId,
+    `${exists ? 'Updated' : 'Created'} offline OSINT research note '${item.title}' (auth=${item.authorizationRef || 'none'})`,
+  );
+  persistDatabaseState(next);
+  return next;
 }

@@ -20,6 +20,7 @@ export interface OcrPageOutput {
   wordConfidences: WordConfidence[];
   wordConfidenceJson: string;
   engineUsed: string;
+  scriptStyle?: 'PRINTED_LIKELY' | 'HANDWRITTEN_EXPERIMENTAL';
 }
 
 export function loadImageFromDataUrl(dataUrl: string): Promise<HTMLImageElement> {
@@ -40,6 +41,48 @@ export async function rotateDataUrl90(dataUrl: string): Promise<string> {
   ctx.translate(canvas.width / 2, canvas.height / 2);
   ctx.rotate(Math.PI / 2);
   ctx.drawImage(img, -img.width / 2, -img.height / 2);
+  return canvas.toDataURL('image/jpeg', 0.92);
+}
+
+export async function cropMarginsDataUrl(dataUrl: string, marginPct = 0.06): Promise<string> {
+  const img = await loadImageFromDataUrl(dataUrl);
+  const mx = Math.round(img.width * marginPct);
+  const my = Math.round(img.height * marginPct);
+  const w = Math.max(40, img.width - mx * 2);
+  const h = Math.max(40, img.height - my * 2);
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(img, mx, my, w, h, 0, 0, w, h);
+  return canvas.toDataURL('image/jpeg', 0.92);
+}
+
+export async function denoiseAndDeskewDataUrl(dataUrl: string, deskewDeg = 0): Promise<string> {
+  const img = await loadImageFromDataUrl(dataUrl);
+  const canvas = document.createElement('canvas');
+  canvas.width = img.width;
+  canvas.height = img.height;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.save();
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.rotate((deskewDeg * Math.PI) / 180);
+  ctx.drawImage(img, -img.width / 2, -img.height / 2);
+  ctx.restore();
+
+  // Gentle shadow suppression + noise floor clamping
+  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const d = imgData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    const clean = lum > 195 ? 255 : lum < 55 ? Math.max(0, lum - 15) : lum;
+    d[i] = clean;
+    d[i + 1] = clean;
+    d[i + 2] = clean;
+  }
+  ctx.putImageData(imgData, 0, 0);
   return canvas.toDataURL('image/jpeg', 0.92);
 }
 
@@ -177,12 +220,15 @@ export async function runOcrOnDataUrl(
     }));
     const valid = words.filter((w) => w.confidence >= 0);
     const avg = valid.length > 0 ? valid.reduce((a, b) => a + b.confidence, 0) / valid.length : -1;
+    const scriptStyle: OcrPageOutput['scriptStyle'] =
+      avg >= 0 && avg < 0.58 ? 'HANDWRITTEN_EXPERIMENTAL' : 'PRINTED_LIKELY';
     return {
       rawText: (result.data.text ?? '').trim(),
       avgConfidence: avg,
       wordConfidences: words,
       wordConfidenceJson: JSON.stringify(words),
       engineUsed: `Tesseract.js (${lang})`,
+      scriptStyle,
     };
   } catch (err) {
     return {
@@ -191,6 +237,7 @@ export async function runOcrOnDataUrl(
       wordConfidences: [],
       wordConfidenceJson: '[]',
       engineUsed: `OCR unavailable (${err instanceof Error ? err.message : 'offline language pack missing'})`,
+      scriptStyle: 'PRINTED_LIKELY',
     };
   }
 }
@@ -227,4 +274,10 @@ export function getTtsLanguageStatuses(): TtsLanguageStatus[] {
       detail: check('mr') ? 'Marathi voice available in browser' : 'Install OS Marathi voice pack for mr-IN',
     },
   ];
+}
+
+export function isSpeechRecognitionAvailable(): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = window as unknown as Record<string, unknown>;
+  return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
 }

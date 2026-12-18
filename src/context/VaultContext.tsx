@@ -2,21 +2,33 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import type {
   AppRoute,
   DocumentEntity,
+  FontScaleMode,
   ForensicDatasetEntity,
+  OsintResearchEntity,
+  RbacPermission,
+  RbacPolicySettings,
+  RbacRoleLevel,
+  RbacUserEntity,
   SecuritySettings,
+  TemplateEntity,
+  TemplateFieldDef,
+  UiLanguageMode,
   VaultStorageStats,
   WorkflowTaskEntity,
 } from '../core/types';
 import {
+  addRegisterCustomColumn,
   addRegisterRow,
   appendAudit,
   createCaseRecord,
   createCustomTemplate,
   createEncryptedBackupArchive,
   createOrUpdateDocumentFromText,
+  editRegisterRow,
   ensureSeededDatabase,
   exportDocumentBytes,
   exportRedactedPdf,
+  importEncryptedBackupArchive,
   importEvidenceFile,
   importExternalFile,
   importForensicCsvText,
@@ -28,7 +40,13 @@ import {
   saveEvidenceCapture,
   saveOcrCorrection,
   saveScannedDocument,
+  secureDeleteDocument,
+  setDocumentFolder,
   toggleCaseLegalHold,
+  toggleDocumentFavorite,
+  updateRbacPolicy,
+  upsertOsintResearch,
+  upsertRbacUser,
   upsertWorkflowTask,
   verifyAndAuditObject,
   verifyBackupRestoreDrill,
@@ -41,6 +59,7 @@ import {
   saveSecuritySettings,
   verifyPin as verifyPinStorage,
 } from '../core/security/pinLockManager';
+import { hasRbacPermission } from '../core/security/rbacManager';
 import { verifyAuditChain, type AuditChainVerification } from '../core/security/auditLogger';
 import { computeStorageStats, triggerBrowserDownload, type IntegrityCheckResult } from '../core/storage/vaultFileStore';
 import {
@@ -59,13 +78,15 @@ import {
 } from '../engines/forensicEngine';
 import {
   createSyntheticScanDataUrl,
+  cropMarginsDataUrl,
+  denoiseAndDeskewDataUrl,
   enhanceDocumentContrastDataUrl,
   rotateDataUrl90,
   runOcrOnDataUrl,
   type OcrLanguageMode,
   type OcrPageOutput,
 } from '../engines/ocrAndSpeechEngine';
-import type { NormalizedRedactionRect } from '../engines/pdfEngine';
+import { generateSearchablePdfFromImages, type NormalizedRedactionRect } from '../engines/pdfEngine';
 import { newId } from '../core/timeAndId';
 
 export interface ScanPageItem {
@@ -105,12 +126,26 @@ interface VaultContextValue {
   clearStatus: () => void;
   postStatus: (msg: string) => void;
 
-  // Lock & settings
+  // Lock, RBAC & settings
+  activeRbacUser: RbacUserEntity | undefined;
+  can: (perm: RbacPermission) => boolean;
   setupInitialPin: (pin: string, enableBiometric: boolean, officerName: string, station: string) => Promise<void>;
   attemptPinUnlock: (pin: string) => Promise<void>;
   lockNow: () => void;
   updateAutoLockTimeout: (seconds: number) => void;
   setAccessibilityFlags: (highContrast: boolean, reducedMotion: boolean) => void;
+  setExtendedPreferences: (patch: {
+    fontScale?: FontScaleMode;
+    uiLanguage?: UiLanguageMode;
+    lowEndPerformanceMode?: boolean;
+    autosaveEnabled?: boolean;
+    letterheadStation?: string;
+    letterheadSignOff?: string;
+  }) => void;
+  switchActiveRbacUser: (userId: string) => Promise<void>;
+  saveRbacUser: (user: RbacUserEntity) => Promise<void>;
+  saveRbacPolicy: (policy: RbacPolicySettings) => Promise<void>;
+  updateOfficerRoleLocal: (roleLevel: RbacRoleLevel) => void;
 
   // Search
   searchQuery: string;
@@ -131,6 +166,7 @@ interface VaultContextValue {
     isMockLocation: boolean;
     manualLandmarkNote: string;
     notes: string;
+    caseId?: string | null;
   }) => Promise<void>;
   verifyIntegrity: (objectId: string, path: string, expectedSha: string) => Promise<IntegrityCheckResult>;
 
@@ -139,6 +175,9 @@ interface VaultContextValue {
   saveDocOcrCorrection: (docId: string, pageNo: number, correctedText: string) => Promise<void>;
   exportDoc: (docId: string, asPdf: boolean) => Promise<void>;
   exportRedactedDocPdf: (docId: string, title: string, bodyText: string, redactions: NormalizedRedactionRect[]) => Promise<void>;
+  toggleDocFavorite: (docId: string) => Promise<void>;
+  moveDocFolder: (docId: string, folder: string) => Promise<void>;
+  deleteDocumentSecure: (docId: string, reason: string) => Promise<{ deleted: boolean; message: string }>;
 
   // Scanner & OCR
   scanPages: ScanPageItem[];
@@ -147,10 +186,13 @@ interface VaultContextValue {
   addScanFile: (file: File) => Promise<void>;
   addSyntheticScanPage: () => void;
   rotateScanPage: (pageId: string) => Promise<void>;
+  cropScanPage: (pageId: string) => Promise<void>;
+  denoiseScanPage: (pageId: string, deskewDeg?: number) => Promise<void>;
   enhanceScanPage: (pageId: string) => Promise<void>;
   moveScanPageUp: (pageId: string) => void;
   removeScanPage: (pageId: string) => void;
   runOfflineOcr: (mode: OcrLanguageMode) => Promise<void>;
+  exportSearchableScanPdf: (title: string) => Promise<void>;
   saveScanSession: (title: string, langLabel: string) => Promise<string | null>;
 
   // Incoming Share / Safe Import
@@ -161,14 +203,17 @@ interface VaultContextValue {
   clearPendingImports: () => void;
 
   // Templates & Registers
-  createTemplate: (name: string, category: string, body: string) => Promise<void>;
+  createTemplate: (name: string, category: string, body: string, fieldsOverride?: TemplateFieldDef[], scope?: TemplateEntity['scope']) => Promise<void>;
   addRegisterEntry: (registerId: string, values: Record<string, string>) => Promise<void>;
+  addCustomRegisterColumn: (registerId: string, columnName: string) => Promise<void>;
+  updateRegisterRow: (rowId: string, values: Record<string, string>) => Promise<void>;
 
-  // Forensics
+  // Forensics & OSINT
   forensicState: ForensicWorkspaceState;
   importForensicCsv: (title: string, kind: ForensicDatasetEntity['kind'], csvText: string) => Promise<ForensicDatasetEntity>;
   loadSyntheticForensics: () => Promise<void>;
   analyzeForensicDataset: (datasetId: string) => void;
+  saveOsintResearch: (item: OsintResearchEntity) => Promise<void>;
 
   // Governance, Audio, Backup, Audit
   saveWorkflowTask: (task: WorkflowTaskEntity) => Promise<void>;
@@ -178,7 +223,8 @@ interface VaultContextValue {
   refreshAuditAndStats: () => Promise<void>;
   lastBackupArchive: { bytes: Uint8Array; name: string } | null;
   runEncryptedBackup: () => Promise<void>;
-  runRestoreDrill: () => Promise<void>;
+  runRestoreDrill: (overrideBytes?: Uint8Array) => Promise<void>;
+  importBackupArchiveFile: (bytes: Uint8Array) => Promise<void>;
 }
 
 const VaultContext = createContext<VaultContextValue | null>(null);
@@ -241,7 +287,10 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     else root.classList.remove('high-contrast');
     if (settings.reducedMotionMode) root.classList.add('reduced-motion');
     else root.classList.remove('reduced-motion');
-  }, [settings.highContrastMode, settings.reducedMotionMode]);
+    root.classList.remove('font-scale-large', 'font-scale-xl');
+    if (settings.fontScale === 'LARGE') root.classList.add('font-scale-large');
+    else if (settings.fontScale === 'XL') root.classList.add('font-scale-xl');
+  }, [settings.highContrastMode, settings.reducedMotionMode, settings.fontScale]);
 
   useEffect(() => {
     const onVis = () => {
@@ -285,7 +334,17 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     await refreshStats();
   }, [refreshStats]);
 
-  const actor = settings.officerDisplayName || 'Duty Officer';
+  const activeRbacUser = useMemo(
+    () => (db.rbacUsers ?? []).find((u) => u.userId === settings.activeUserId) ?? (db.rbacUsers ?? [])[1] ?? (db.rbacUsers ?? [])[0],
+    [db.rbacUsers, settings.activeUserId],
+  );
+
+  const actor = activeRbacUser?.name || settings.officerDisplayName || 'Duty Officer';
+
+  const can = useCallback(
+    (perm: RbacPermission) => hasRbacPermission(settings.officerRole, activeRbacUser, perm, db.rbacPolicy),
+    [activeRbacUser, db.rbacPolicy, settings.officerRole],
+  );
 
   const setupInitialPin = useCallback(
     async (pin: string, enableBiometric: boolean, officerName: string, station: string) => {
@@ -367,6 +426,67 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setSettings(next);
   }, []);
 
+  const setExtendedPreferences = useCallback(
+    (patch: {
+      fontScale?: FontScaleMode;
+      uiLanguage?: UiLanguageMode;
+      lowEndPerformanceMode?: boolean;
+      autosaveEnabled?: boolean;
+      letterheadStation?: string;
+      letterheadSignOff?: string;
+    }) => {
+      const next = saveSecuritySettings({ ...settingsRef.current, ...patch });
+      setSettings(next);
+    },
+    [],
+  );
+
+  const updateOfficerRoleLocal = useCallback((roleLevel: RbacRoleLevel) => {
+    const next = saveSecuritySettings({ ...settingsRef.current, officerRole: roleLevel });
+    setSettings(next);
+  }, []);
+
+  const switchActiveRbacUser = useCallback(async (userId: string) => {
+    const target = (dbRef.current.rbacUsers ?? []).find((u) => u.userId === userId);
+    if (!target) return;
+    const nextSettings = saveSecuritySettings({
+      ...settingsRef.current,
+      activeUserId: target.userId,
+      officerDisplayName: target.name,
+      officerStation: target.station,
+      officerRole: target.roleLevel,
+    });
+    setSettings(nextSettings);
+    const nextDb = await appendAudit(
+      dbRef.current,
+      target.name,
+      'RBAC_SWITCH',
+      target.userId,
+      `Switched active session identity to ${target.name} (${target.roleLevel})`,
+    );
+    persistDatabaseState(nextDb);
+    setDb(nextDb);
+    setStatusMessage(`Active identity: ${target.name} (${target.roleLevel})`);
+  }, []);
+
+  const saveRbacUser = useCallback(
+    async (user: RbacUserEntity) => {
+      const next = await upsertRbacUser(dbRef.current, user, actor);
+      setDb(next);
+      setStatusMessage(`Saved RBAC profile for ${user.name}.`);
+    },
+    [actor],
+  );
+
+  const saveRbacPolicy = useCallback(
+    async (policy: RbacPolicySettings) => {
+      const next = await updateRbacPolicy(dbRef.current, policy, actor);
+      setDb(next);
+      setStatusMessage('Updated department RBAC policy.');
+    },
+    [actor],
+  );
+
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
@@ -432,6 +552,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       isMockLocation: boolean;
       manualLandmarkNote: string;
       notes: string;
+      caseId?: string | null;
     }) => {
       const res = await saveEvidenceCapture(dbRef.current, {
         imageDataUrl: p.imageDataUrl,
@@ -445,7 +566,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         landmarkSource: p.manualLandmarkNote.trim() ? 'OFFICER_MANUAL' : null,
         manualLandmarkNote: p.manualLandmarkNote,
         notes: p.notes,
-        caseId: null,
+        caseId: p.caseId ?? null,
         officerRef: actor,
       });
       setDb(res.state);
@@ -522,6 +643,34 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [actor],
   );
 
+  const toggleDocFavorite = useCallback(
+    async (docId: string) => {
+      const next = await toggleDocumentFavorite(dbRef.current, docId, actor);
+      setDb(next);
+    },
+    [actor],
+  );
+
+  const moveDocFolder = useCallback(
+    async (docId: string, folder: string) => {
+      const next = await setDocumentFolder(dbRef.current, docId, folder, actor);
+      setDb(next);
+      setStatusMessage(`Moved document to '${folder}'.`);
+    },
+    [actor],
+  );
+
+  const deleteDocumentSecure = useCallback(
+    async (docId: string, reason: string) => {
+      const res = await secureDeleteDocument(dbRef.current, docId, reason, actor);
+      setDb(res.state);
+      await refreshStats();
+      setStatusMessage(res.message);
+      return { deleted: res.deleted, message: res.message };
+    },
+    [actor, refreshStats],
+  );
+
   const addScanDataUrl = useCallback((dataUrl: string) => {
     setScanPages((prev) => [
       ...prev,
@@ -568,6 +717,22 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
   }, [scanPages]);
 
+  const cropScanPage = useCallback(async (pageId: string) => {
+    const target = scanPages.find((p) => p.pageId === pageId);
+    if (!target) return;
+    const cropped = await cropMarginsDataUrl(target.displayDataUrl, 0.06);
+    setScanPages((prev) => prev.map((p) => (p.pageId === pageId ? { ...p, displayDataUrl: cropped } : p)));
+    setStatusMessage('Trimmed 6% border margins (original retained).');
+  }, [scanPages]);
+
+  const denoiseScanPage = useCallback(async (pageId: string, deskewDeg = 0) => {
+    const target = scanPages.find((p) => p.pageId === pageId);
+    if (!target) return;
+    const cleaned = await denoiseAndDeskewDataUrl(target.displayDataUrl, deskewDeg);
+    setScanPages((prev) => prev.map((p) => (p.pageId === pageId ? { ...p, displayDataUrl: cleaned, enhanced: true } : p)));
+    setStatusMessage('Applied shadow removal & deskew.');
+  }, [scanPages]);
+
   const enhanceScanPage = useCallback(async (pageId: string) => {
     const target = scanPages.find((p) => p.pageId === pageId);
     if (!target) return;
@@ -612,6 +777,22 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     },
     [scanPages],
+  );
+
+  const exportSearchableScanPdf = useCallback(
+    async (title: string) => {
+      if (scanPages.length === 0) return;
+      const pdfBytes = generateSearchablePdfFromImages(
+        scanPages.map((p) => ({ dataUrl: p.displayDataUrl, ocrText: p.ocrOutput?.rawText ?? '' })),
+      );
+      const cleanName = (title.trim() || 'police_vault_scan').replace(/[^a-zA-Z0-9._-]/g, '_');
+      triggerBrowserDownload(pdfBytes, `${cleanName}_searchable.pdf`, 'application/pdf');
+      const next = await appendAudit(dbRef.current, actor, 'EXPORT', cleanName, `Exported ${scanPages.length}-page searchable PDF`);
+      persistDatabaseState(next);
+      setDb(next);
+      setStatusMessage(`Exported searchable PDF (${scanPages.length} pages).`);
+    },
+    [actor, scanPages],
   );
 
   const saveScanSession = useCallback(
@@ -667,8 +848,14 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   const createTemplate = useCallback(
-    async (name: string, category: string, body: string) => {
-      const next = await createCustomTemplate(dbRef.current, name, category, body, actor);
+    async (
+      name: string,
+      category: string,
+      body: string,
+      fieldsOverride?: TemplateFieldDef[],
+      scope: TemplateEntity['scope'] = 'PERSONAL',
+    ) => {
+      const next = await createCustomTemplate(dbRef.current, name, category, body, actor, fieldsOverride, scope);
       setDb(next);
       setStatusMessage(`Created custom template '${name}'.`);
     },
@@ -680,6 +867,24 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const next = await addRegisterRow(dbRef.current, registerId, values, actor);
       setDb(next);
       setStatusMessage('Added entry to register.');
+    },
+    [actor],
+  );
+
+  const addCustomRegisterColumn = useCallback(
+    async (registerId: string, columnName: string) => {
+      const next = await addRegisterCustomColumn(dbRef.current, registerId, columnName, actor);
+      setDb(next);
+      setStatusMessage(`Added column '${columnName}' to register.`);
+    },
+    [actor],
+  );
+
+  const updateRegisterRow = useCallback(
+    async (rowId: string, values: Record<string, string>) => {
+      const next = await editRegisterRow(dbRef.current, rowId, values, actor);
+      setDb(next);
+      setStatusMessage('Updated register row (history logged).');
     },
     [actor],
   );
@@ -751,6 +956,15 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setStatusMessage('Loaded Rule R12 synthetic CDR/IPDR/Tower fixtures.');
   }, [actor, analyzeForensicDatasetWithDb, refreshStats]);
 
+  const saveOsintResearch = useCallback(
+    async (item: OsintResearchEntity) => {
+      const next = await upsertOsintResearch(dbRef.current, item, actor);
+      setDb(next);
+      setStatusMessage('Saved OSINT case research workspace.');
+    },
+    [actor],
+  );
+
   const saveWorkflowTask = useCallback(
     async (task: WorkflowTaskEntity) => {
       const next = await upsertWorkflowTask(dbRef.current, task, actor);
@@ -785,15 +999,29 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setStatusMessage(`Encrypted backup created (${res.fileCount} vault entries).`);
   }, [actor]);
 
-  const runRestoreDrill = useCallback(async () => {
-    if (!lastBackupArchive) {
-      setStatusMessage('Create a backup first to run restore verification.');
-      return;
-    }
-    const res = await verifyBackupRestoreDrill(dbRef.current, lastBackupArchive.bytes, actor);
-    setDb(res.state);
-    setStatusMessage(res.message);
-  }, [actor, lastBackupArchive]);
+  const runRestoreDrill = useCallback(
+    async (overrideBytes?: Uint8Array) => {
+      const target = overrideBytes ?? lastBackupArchive?.bytes;
+      if (!target) {
+        setStatusMessage('Create or upload a .pvault backup file first to run restore verification.');
+        return;
+      }
+      const res = await verifyBackupRestoreDrill(dbRef.current, target, actor);
+      setDb(res.state);
+      setStatusMessage(res.message);
+    },
+    [actor, lastBackupArchive],
+  );
+
+  const importBackupArchiveFile = useCallback(
+    async (bytes: Uint8Array) => {
+      const res = await importEncryptedBackupArchive(dbRef.current, bytes, actor);
+      setDb(res.state);
+      await refreshStats();
+      setStatusMessage(res.message);
+    },
+    [actor, refreshStats],
+  );
 
   const value: VaultContextValue = {
     db,
@@ -806,11 +1034,18 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     statusMessage,
     clearStatus: () => setStatusMessage(null),
     postStatus: setStatusMessage,
+    activeRbacUser,
+    can,
     setupInitialPin,
     attemptPinUnlock,
     lockNow,
     updateAutoLockTimeout,
     setAccessibilityFlags,
+    setExtendedPreferences,
+    switchActiveRbacUser,
+    saveRbacUser,
+    saveRbacPolicy,
+    updateOfficerRoleLocal,
     searchQuery,
     setSearchQuery,
     searchResults,
@@ -824,16 +1059,22 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     saveDocOcrCorrection,
     exportDoc,
     exportRedactedDocPdf,
+    toggleDocFavorite,
+    moveDocFolder,
+    deleteDocumentSecure,
     scanPages,
     ocrBusy,
     addScanDataUrl,
     addScanFile,
     addSyntheticScanPage,
     rotateScanPage,
+    cropScanPage,
+    denoiseScanPage,
     enhanceScanPage,
     moveScanPageUp,
     removeScanPage,
     runOfflineOcr,
+    exportSearchableScanPdf,
     saveScanSession,
     pendingImports,
     lastImportOutcomes,
@@ -842,10 +1083,13 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     clearPendingImports,
     createTemplate,
     addRegisterEntry,
+    addCustomRegisterColumn,
+    updateRegisterRow,
     forensicState,
     importForensicCsv,
     loadSyntheticForensics,
     analyzeForensicDataset,
+    saveOsintResearch,
     saveWorkflowTask,
     recordAndSaveAudioNote,
     auditVerification,
@@ -854,6 +1098,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     lastBackupArchive,
     runEncryptedBackup,
     runRestoreDrill,
+    importBackupArchiveFile,
   };
 
   return <VaultContext.Provider value={value}>{children}</VaultContext.Provider>;

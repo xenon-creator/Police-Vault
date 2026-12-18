@@ -31,6 +31,8 @@ export interface DocumentEntity {
   searchableText: string;
   tags: string;
   integrityStatus: 'VERIFIED' | 'MISMATCH';
+  isFavorite?: boolean;
+  folder?: string;
 }
 
 export interface DocumentVersionEntity {
@@ -112,11 +114,23 @@ export interface OcrResultEntity {
   updatedAt: number;
 }
 
+export type TemplateFieldType =
+  | 'TEXT'
+  | 'DATE'
+  | 'NUMBER'
+  | 'MULTILINE'
+  | 'SIGNATURE'
+  | 'DROPDOWN'
+  | 'CHECKBOX'
+  | 'ATTACHMENT';
+
 export interface TemplateFieldDef {
   key: string;
   label: string;
-  type: 'TEXT' | 'DATE' | 'NUMBER' | 'MULTILINE' | 'SIGNATURE';
+  type: TemplateFieldType;
   required: boolean;
+  options?: string[];
+  defaultValue?: string;
 }
 
 export interface TemplateEntity {
@@ -130,6 +144,7 @@ export interface TemplateEntity {
   bodyTemplate: string;
   fieldsJson: string;
   isBuiltIn: boolean;
+  scope?: 'PERSONAL' | 'STATION' | 'DEPARTMENT';
 }
 
 export interface RegisterEntity {
@@ -216,6 +231,72 @@ export interface AudioNoteEntity {
   createdAt: number;
 }
 
+export type RbacRoleLevel =
+  | 'L0_SUPER_ADMIN'
+  | 'L1_DEPT_ADMIN'
+  | 'L2_SENIOR_OFFICER'
+  | 'L3_STATION_ADMIN'
+  | 'L4_OFFICER'
+  | 'L5_AUDITOR';
+
+export type RbacPermission =
+  | 'VIEW'
+  | 'CREATE'
+  | 'EDIT'
+  | 'EXPORT'
+  | 'SHARE'
+  | 'DELETE_REQUEST'
+  | 'APPROVE'
+  | 'MANAGE_USERS'
+  | 'FORENSIC_ANALYZER'
+  | 'OSINT_MODULE';
+
+export interface RbacUserEntity {
+  userId: string;
+  name: string;
+  badgeOrId: string;
+  roleLevel: RbacRoleLevel;
+  department: string;
+  commissionerate: string;
+  station: string;
+  permissions: RbacPermission[];
+  assignedCaseIds: string[];
+  status: 'ACTIVE' | 'PENDING' | 'SUSPENDED';
+  grantedBy: string;
+  expiresAt: number | null;
+  createdAt: number;
+}
+
+export interface RbacPolicySettings {
+  mfaRequired: boolean;
+  allowExport: boolean;
+  allowDeviceTransfer: boolean;
+  retentionDays: number;
+  offlineOnlyMode: boolean;
+}
+
+export type OsintTargetType = 'DOMAIN_URL' | 'IP' | 'EMAIL_USER' | 'PHONE_ID' | 'PUBLIC_NOTE';
+
+export interface OsintResearchEntity {
+  researchId: string;
+  caseId: string | null;
+  title: string;
+  purpose: string;
+  scope: string;
+  authorizationRef: string;
+  targetType: OsintTargetType;
+  targetValue: string;
+  observationsJson: string;
+  analystNotes: string;
+  verifiedByAnalyst: boolean;
+  createdBy: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type FontScaleMode = 'NORMAL' | 'LARGE' | 'XL';
+export type UiLanguageMode = 'EN' | 'HI' | 'MR';
+
 export interface SecuritySettings {
   isPinConfigured: boolean;
   pinHashB64: string;
@@ -229,7 +310,14 @@ export interface SecuritySettings {
   flagSecureEnabled: boolean;
   officerDisplayName: string;
   officerStation: string;
-  officerRole: string;
+  officerRole: RbacRoleLevel;
+  activeUserId?: string;
+  fontScale?: FontScaleMode;
+  uiLanguage?: UiLanguageMode;
+  lowEndPerformanceMode?: boolean;
+  autosaveEnabled?: boolean;
+  letterheadStation?: string;
+  letterheadSignOff?: string;
 }
 
 export interface VaultStorageStats {
@@ -253,4 +341,7 @@ export type AppRoute =
   | { name: 'case_vault' }
   | { name: 'registers' }
   | { name: 'forensic_suite' }
-  | { name: 'governance'; initialTab: number };
+  | { name: 'governance'; initialTab: number }
+  | { name: 'pdf_utilities' }
+  | { name: 'rbac_admin' }
+  | { name: 'osint_workspace' };

@@ -208,13 +208,15 @@ export const IosSwitch: React.FC<{
   onChange: (checked: boolean) => void;
   label: string;
   description?: string;
-}> = ({ checked, onChange, label, description }) => (
+  disabled?: boolean;
+}> = ({ checked, onChange, label, description, disabled = false }) => (
   <button
     type="button"
     role="switch"
     aria-checked={checked}
+    disabled={disabled}
     onClick={() => onChange(!checked)}
-    className="flex min-h-[52px] w-full items-center justify-between gap-4 px-4 py-3 text-left transition-colors hover:bg-[var(--pv-surface-variant)]/40"
+    className="flex min-h-[52px] w-full items-center justify-between gap-4 px-4 py-3 text-left transition-colors hover:bg-[var(--pv-surface-variant)]/40 disabled:cursor-not-allowed disabled:opacity-50"
   >
     <div className="min-w-0 flex-1">
       <div className="text-[14px] font-medium text-[var(--pv-text)]">{label}</div>

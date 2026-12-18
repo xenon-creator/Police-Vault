@@ -18,6 +18,13 @@ export const DEFAULT_SECURITY_SETTINGS: SecuritySettings = {
   officerDisplayName: 'Duty Officer',
   officerStation: 'Station Unit-01',
   officerRole: 'L4_OFFICER',
+  activeUserId: 'usr_primary_officer',
+  fontScale: 'NORMAL',
+  uiLanguage: 'EN',
+  lowEndPerformanceMode: false,
+  autosaveEnabled: false,
+  letterheadStation: 'Station Unit-01 · Official Police Correspondence',
+  letterheadSignOff: 'Authorized Signatory & Station Seal Placeholder',
 };
 
 export function computeBackoffDurationMs(failedAttempts: number): number {

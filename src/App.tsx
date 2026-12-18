@@ -13,6 +13,9 @@ import { IncomingShareScreen } from './screens/IncomingShareScreen';
 import { RegistersScreen } from './screens/RegistersScreen';
 import { ForensicSuiteScreen } from './screens/ForensicSuiteScreen';
 import { GovernanceWorkspaceScreen, MoreHubScreen } from './screens/MoreAndGovernanceScreen';
+import { PdfUtilitiesScreen } from './screens/PdfUtilitiesScreen';
+import { RbacAdminScreen } from './screens/RbacAdminScreen';
+import { OsintWorkspaceScreen } from './screens/OsintWorkspaceScreen';
 
 const VaultRouter: React.FC = () => {
   const { isUnlocked, route, statusMessage, clearStatus } = useVault();
@@ -66,6 +69,15 @@ const VaultRouter: React.FC = () => {
       break;
     case 'governance':
       screen = <GovernanceWorkspaceScreen initialTab={route.initialTab} />;
+      break;
+    case 'pdf_utilities':
+      screen = <PdfUtilitiesScreen />;
+      break;
+    case 'rbac_admin':
+      screen = <RbacAdminScreen />;
+      break;
+    case 'osint_workspace':
+      screen = <OsintWorkspaceScreen />;
       break;
   }
 

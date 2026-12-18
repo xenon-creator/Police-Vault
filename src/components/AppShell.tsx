@@ -2,17 +2,20 @@ import React from 'react';
 import {
   Activity,
   BookOpen,
+  CalendarClock,
   Camera,
   ChevronLeft,
   FilePlus2,
   FileText,
   FolderLock,
+  Globe,
   Home,
   LayoutGrid,
   Lock,
   ScanLine,
   Shield,
   ShieldCheck,
+  Users,
 } from 'lucide-react';
 import { useVault } from '../context/VaultContext';
 import type { AppRoute } from '../core/types';
@@ -87,6 +90,27 @@ const WORKSPACE_NAV: NavEntry[] = [
     activeNames: ['incoming_share'],
   },
   {
+    id: 'pdfUtilities',
+    label: 'PDF & Deadlines',
+    route: { name: 'pdf_utilities' },
+    icon: <CalendarClock className="h-4 w-4" />,
+    activeNames: ['pdf_utilities'],
+  },
+  {
+    id: 'rbacAdmin',
+    label: 'RBAC Admin',
+    route: { name: 'rbac_admin' },
+    icon: <Users className="h-4 w-4" />,
+    activeNames: ['rbac_admin'],
+  },
+  {
+    id: 'osint',
+    label: 'OSINT Workspace',
+    route: { name: 'osint_workspace' },
+    icon: <Globe className="h-4 w-4" />,
+    activeNames: ['osint_workspace'],
+  },
+  {
     id: 'governance',
     label: 'Governance & Audit',
     route: { name: 'governance', initialTab: 0 },
@@ -123,6 +147,12 @@ function getRouteMeta(route: AppRoute): { title: string; showBack: boolean } {
       return { title: 'Forensic Suite', showBack: true };
     case 'governance':
       return { title: 'Governance & Audit', showBack: true };
+    case 'pdf_utilities':
+      return { title: 'PDF & Deadlines', showBack: true };
+    case 'rbac_admin':
+      return { title: 'RBAC Admin Console', showBack: true };
+    case 'osint_workspace':
+      return { title: 'OSINT Workspace', showBack: true };
   }
 }
 
@@ -278,7 +308,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               label: 'More',
               route: { name: 'more' } as AppRoute,
               icon: <LayoutGrid className="h-[20px] w-[20px]" />,
-              activeNames: ['more', 'case_vault', 'evidence_camera', 'incoming_share', 'registers', 'forensic_suite', 'governance'] as AppRoute['name'][],
+              activeNames: ['more', 'case_vault', 'evidence_camera', 'incoming_share', 'registers', 'forensic_suite', 'governance', 'pdf_utilities', 'rbac_admin', 'osint_workspace'] as AppRoute['name'][],
             },
           ].map((item) => {
             const active = item.activeNames.includes(route.name);

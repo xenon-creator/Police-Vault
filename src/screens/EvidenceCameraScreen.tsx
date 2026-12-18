@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Compass,
   Download,
+  ExternalLink,
   ImagePlus,
   MapPin,
   ShieldCheck,
@@ -18,27 +19,33 @@ import {
   HashChip,
   IosGroupedSection,
   IosSegmentedControl,
+  ModalDialog,
 } from '../components/VaultUi';
 
 type CaptureLocationMode = 'VERIFIED_25M' | 'CAPTURE_NOW' | 'NO_LOCATION';
 
 export const EvidenceCameraScreen: React.FC = () => {
-  const { db, captureEvidence, verifyIntegrity, postStatus } = useVault();
+  const { db, captureEvidence, verifyIntegrity, postStatus, can } = useVault();
 
   const [tab, setTab] = useState<'CAPTURE' | 'GALLERY' | 'MAP'>('CAPTURE');
   const [locMode, setLocMode] = useState<CaptureLocationMode>('CAPTURE_NOW');
   const [gpsFix, setGpsFix] = useState<{ lat: number; lon: number; accuracyM: number } | null>(null);
   const [gpsStatus, setGpsStatus] = useState('GPS idle — tap Check GPS or capture directly.');
+  const [selectedCaseId, setSelectedCaseId] = useState<string>('');
   const [landmarkNote, setLandmarkNote] = useState('');
   const [incidentNotes, setIncidentNotes] = useState('');
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [galleryExportConfirmId, setGalleryExportConfirmId] = useState<string | null>(null);
 
   const [derivativeUrls, setDerivativeUrls] = useState<Record<string, string>>({});
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const canCreate = can('CREATE');
+  const canExport = can('EXPORT');
 
   useEffect(() => {
     if (!cameraActive) {
@@ -118,6 +125,10 @@ export const EvidenceCameraScreen: React.FC = () => {
   };
 
   const commitPhotoDataUrl = async (dataUrl: string) => {
+    if (!canCreate) {
+      postStatus('Active role does not permit creating evidence captures.');
+      return;
+    }
     if (locMode === 'VERIFIED_25M' && (!gpsFix || gpsFix.accuracyM > 25)) {
       postStatus('Verified Fix (<=25m) requires an active GPS fix <= 25m, or switch mode.');
       return;
@@ -139,6 +150,7 @@ export const EvidenceCameraScreen: React.FC = () => {
         isMockLocation: false,
         manualLandmarkNote: landmarkNote,
         notes: incidentNotes,
+        caseId: selectedCaseId || null,
       });
       setIncidentNotes('');
       setTab('GALLERY');
@@ -158,11 +170,17 @@ export const EvidenceCameraScreen: React.FC = () => {
   };
 
   const exportManifest = (capId: string) => {
+    if (!canExport) {
+      postStatus('Export disabled by RBAC role or department policy.');
+      return;
+    }
     const cap = db.evidenceCaptures.find((c) => c.captureId === capId);
     if (!cap) return;
+    const linkedCase = cap.caseId ? db.cases.find((c) => c.caseId === cap.caseId) : null;
     const lines = [
       'POLICE VAULT — EVIDENCE CAPTURE MANIFEST',
       `Capture ID: ${cap.captureId}`,
+      `Case Reference: ${linkedCase ? `${linkedCase.crNo} (${linkedCase.station})` : 'Unassigned'}`,
       `Incident ID: ${cap.incidentId ?? 'N/A'}`,
       `Officer Ref: ${cap.officerRef}`,
       `Captured UTC: ${formatUtcDisplay(cap.capturedAt)}`,
@@ -173,6 +191,7 @@ export const EvidenceCameraScreen: React.FC = () => {
       `Stamped Derivative SHA-256: ${cap.stampedDerivativeSha256 ?? 'N/A'}`,
       `GPS Coordinates: ${cap.lat !== null && cap.lon !== null ? `${cap.lat}, ${cap.lon} (±${cap.accuracyM ?? '?'}m)` : 'UNAVAILABLE'}`,
       `Location Source: ${cap.locationSource}`,
+      `Landmark Status: ${cap.landmarkStatus} (Source: ${cap.landmarkSource ?? 'N/A'})`,
       `Manual Landmark Note: ${cap.manualLandmarkNote || 'None'}`,
       `Notes: ${cap.notes || 'None'}`,
       '',
@@ -182,20 +201,74 @@ export const EvidenceCameraScreen: React.FC = () => {
     postStatus(`Exported ${cap.captureId}_manifest.txt`);
   };
 
+  const exportLocationSchedule = () => {
+    if (!canExport) {
+      postStatus('Export disabled by RBAC role or department policy.');
+      return;
+    }
+    const header = 'capture_id,case_cr_no,captured_utc,latitude,longitude,accuracy_m,location_source,landmark_status,landmark_note,original_sha256';
+    const rows = db.evidenceCaptures.map((c) => {
+      const cr = c.caseId ? db.cases.find((k) => k.caseId === c.caseId)?.crNo ?? c.caseId : 'Unassigned';
+      const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
+      return [
+        esc(c.captureId),
+        esc(cr),
+        esc(formatUtcDisplay(c.capturedAt)),
+        c.lat !== null ? String(c.lat) : '',
+        c.lon !== null ? String(c.lon) : '',
+        c.accuracyM !== null ? String(Math.round(c.accuracyM)) : '',
+        esc(c.locationSource),
+        esc(c.landmarkStatus),
+        esc(c.manualLandmarkNote || ''),
+        esc(c.originalSha256),
+      ].join(',');
+    });
+    const bomCsv = `\uFEFF${[header, ...rows].join('\n')}`;
+    triggerBrowserDownload(new TextEncoder().encode(bomCsv), 'evidence_location_schedule.csv', 'text/csv');
+    postStatus(`Exported location schedule (${db.evidenceCaptures.length} entries).`);
+  };
+
+  const handleConfirmGalleryCopyExport = async (capId: string) => {
+    const cap = db.evidenceCaptures.find((c) => c.captureId === capId);
+    if (!cap?.stampedDerivativePath) return;
+    try {
+      const bytes = await readVaultBlobBytes(cap.stampedDerivativePath);
+      triggerBrowserDownload(bytes, `${cap.captureId}_gallery_copy.jpg`, 'image/jpeg');
+      postStatus(`Exported external gallery copy for ${cap.captureId} (vault original untouched).`);
+    } catch {
+      postStatus('Unable to read stamped derivative for export.');
+    } finally {
+      setGalleryExportConfirmId(null);
+    }
+  };
+
   const geoCaptures = db.evidenceCaptures.filter((c) => c.lat !== null && c.lon !== null);
 
   return (
     <div className="space-y-4">
-      <IosSegmentedControl
-        options={[
-          { value: 'CAPTURE', label: 'Capture' },
-          { value: 'GALLERY', label: `Gallery (${db.evidenceCaptures.length})` },
-          { value: 'MAP', label: 'Accuracy Map' },
-        ]}
-        value={tab}
-        onChange={setTab}
-        ariaLabel="Evidence Camera sections"
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <IosSegmentedControl
+          options={[
+            { value: 'CAPTURE', label: 'Capture' },
+            { value: 'GALLERY', label: `Gallery (${db.evidenceCaptures.length})` },
+            { value: 'MAP', label: 'Accuracy Map' },
+          ]}
+          value={tab}
+          onChange={setTab}
+          ariaLabel="Evidence Camera sections"
+        />
+        {db.evidenceCaptures.length > 0 && (
+          <button
+            type="button"
+            disabled={!canExport}
+            onClick={exportLocationSchedule}
+            className="ios-press inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] bg-[var(--pv-fill)] px-3 py-1.5 text-xs font-semibold whitespace-nowrap text-[var(--pv-text)] disabled:opacity-40"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>Location Schedule CSV</span>
+          </button>
+        )}
+      </div>
 
       {tab === 'CAPTURE' && (
         <div className="grid gap-5 lg:grid-cols-12">
@@ -203,8 +276,9 @@ export const EvidenceCameraScreen: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                disabled={!canCreate}
                 onClick={() => setCameraActive((a) => !a)}
-                className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[#090B0F]"
+                className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[#090B0F] disabled:opacity-40"
               >
                 <Camera className="h-4 w-4" />
                 <span>{cameraActive ? 'Stop Camera' : 'Open Camera'}</span>
@@ -212,8 +286,9 @@ export const EvidenceCameraScreen: React.FC = () => {
 
               <button
                 type="button"
+                disabled={!canCreate}
                 onClick={() => fileInputRef.current?.click()}
-                className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-fill)] px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-[var(--pv-text)]"
+                className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-fill)] px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-[var(--pv-text)] disabled:opacity-40"
               >
                 <ImagePlus className="h-4 w-4 text-[var(--pv-primary)]" />
                 <span>Upload Photo</span>
@@ -221,9 +296,9 @@ export const EvidenceCameraScreen: React.FC = () => {
 
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || !canCreate}
                 onClick={() => void commitPhotoDataUrl(createSyntheticSceneDataUrl())}
-                className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-fill)] px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-[var(--pv-text)]"
+                className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-fill)] px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-[var(--pv-text)] disabled:opacity-40"
               >
                 <span>Test Photo</span>
               </button>
@@ -277,12 +352,30 @@ export const EvidenceCameraScreen: React.FC = () => {
             )}
 
             <DisclaimerBanner
-              text="Original frame is saved untouched in originals/ before generating a stamped visual derivative."
+              text="Original frame is saved untouched in originals/ before generating a stamped visual derivative. Never fabricate coordinates if GPS is denied."
             />
           </div>
 
           <div className="space-y-3.5 lg:col-span-5">
-            <IosGroupedSection header="Location & Scene Notes">
+            <IosGroupedSection header="Location, Case Link & Scene Notes">
+              <div className="px-4 py-2.5">
+                <label className="block text-[11px] font-medium text-[var(--pv-text-muted)]">
+                  Link Capture to Case / CR
+                </label>
+                <select
+                  value={selectedCaseId}
+                  onChange={(e) => setSelectedCaseId(e.target.value)}
+                  className="mt-0.5 min-h-[36px] w-full bg-transparent text-xs text-[var(--pv-text)] outline-none"
+                >
+                  <option value="">Unassigned Capture (Gallery Only)</option>
+                  {db.cases.map((c) => (
+                    <option key={c.caseId} value={c.caseId}>
+                      {c.crNo} — {c.station}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs">
                 <div className="flex min-w-0 flex-1 items-center gap-2 text-[var(--pv-text-secondary)]">
                   <Compass className="h-4 w-4 shrink-0 text-[var(--pv-primary)]" />
@@ -315,7 +408,7 @@ export const EvidenceCameraScreen: React.FC = () => {
 
               <div className="px-4 py-2.5">
                 <label className="block text-[11px] font-medium text-[var(--pv-text-muted)]">
-                  Manual Landmark Note
+                  Manual Confirmed Landmark Note (Kept distinct from GPS)
                 </label>
                 <input
                   type="text"
@@ -352,68 +445,84 @@ export const EvidenceCameraScreen: React.FC = () => {
           />
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
-            {db.evidenceCaptures.map((cap) => (
-              <div
-                key={cap.captureId}
-                className="overflow-hidden rounded-[18px] border border-[var(--pv-border)]/70 bg-[var(--pv-surface)]"
-              >
-                {derivativeUrls[cap.captureId] ? (
-                  <img
-                    src={derivativeUrls[cap.captureId]}
-                    alt={`Stamped derivative ${cap.captureId}`}
-                    className="h-52 w-full border-b border-[var(--pv-border)] bg-black object-cover"
-                  />
-                ) : (
-                  <div className="flex h-52 items-center justify-center border-b border-[var(--pv-border)] bg-[var(--pv-bg)] text-xs text-[var(--pv-text-muted)]">
-                    Decrypting stamped derivative…
-                  </div>
-                )}
+            {db.evidenceCaptures.map((cap) => {
+              const linkedCase = cap.caseId ? db.cases.find((c) => c.caseId === cap.caseId) : null;
+              return (
+                <div
+                  key={cap.captureId}
+                  className="overflow-hidden rounded-[18px] border border-[var(--pv-border)]/70 bg-[var(--pv-surface)]"
+                >
+                  {derivativeUrls[cap.captureId] ? (
+                    <img
+                      src={derivativeUrls[cap.captureId]}
+                      alt={`Stamped derivative ${cap.captureId}`}
+                      className="h-52 w-full border-b border-[var(--pv-border)] bg-black object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-52 items-center justify-center border-b border-[var(--pv-border)] bg-[var(--pv-bg)] text-xs text-[var(--pv-text-muted)]">
+                      Decrypting stamped derivative…
+                    </div>
+                  )}
 
-                <div className="space-y-2.5 p-4 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono-tabular font-semibold text-[var(--pv-text)]">
-                      {cap.captureId}
-                    </span>
-                    <span className="font-mono-tabular text-[11px] text-[var(--pv-text-muted)]">
+                  <div className="space-y-2.5 p-4 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono-tabular font-semibold text-[var(--pv-text)]">
+                        {cap.captureId}
+                      </span>
+                      <span className="font-mono-tabular text-[11px] text-[var(--pv-primary)]">
+                        {linkedCase ? linkedCase.crNo : 'Unassigned'}
+                      </span>
+                    </div>
+                    <div className="font-mono-tabular text-[11px] text-[var(--pv-text-muted)]">
+                      {cap.lat !== null && cap.lon !== null
+                        ? `GPS: ${cap.lat.toFixed(5)}, ${cap.lon.toFixed(5)} (±${Math.round(cap.accuracyM ?? 0)}m)`
+                        : `GPS: UNAVAILABLE (${cap.locationSource})`}
+                      {cap.manualLandmarkNote ? ` · ${cap.manualLandmarkNote} [${cap.landmarkStatus}]` : ''}
+                    </div>
+                    <div className="font-mono-tabular text-[10px] text-[var(--pv-text-muted)]">
                       {cap.deviceTimeRaw}
-                    </span>
-                  </div>
-                  <div className="font-mono-tabular text-[11px] text-[var(--pv-text-muted)]">
-                    {cap.lat !== null && cap.lon !== null
-                      ? `GPS: ${cap.lat.toFixed(5)}, ${cap.lon.toFixed(5)} (±${Math.round(cap.accuracyM ?? 0)}m)`
-                      : `GPS: UNAVAILABLE (${cap.locationSource})`}
-                    {cap.manualLandmarkNote ? ` · ${cap.manualLandmarkNote}` : ''}
-                  </div>
-                  {cap.notes && <p className="text-[var(--pv-text-secondary)]">{cap.notes}</p>}
+                    </div>
+                    {cap.notes && <p className="text-[var(--pv-text-secondary)]">{cap.notes}</p>}
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <HashChip sha256={cap.originalSha256} label="Orig" length={10} />
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void verifyIntegrity(cap.captureId, cap.originalPath, cap.originalSha256).then((r) =>
-                            postStatus(r.matches ? `Original ${cap.captureId} verified intact.` : r.message),
-                          )
-                        }
-                        className="inline-flex min-h-[36px] items-center gap-1 rounded-[10px] bg-[var(--pv-fill)] px-3 py-1 text-xs font-medium text-[var(--pv-emerald)]"
-                      >
-                        <ShieldCheck className="h-3.5 w-3.5" />
-                        <span>Verify</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => exportManifest(cap.captureId)}
-                        className="inline-flex min-h-[36px] items-center gap-1 rounded-[10px] bg-[var(--pv-fill)] px-3 py-1 text-xs font-medium text-[var(--pv-text)]"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        <span>Manifest</span>
-                      </button>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <HashChip sha256={cap.originalSha256} label="Orig" length={10} />
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void verifyIntegrity(cap.captureId, cap.originalPath, cap.originalSha256).then((r) =>
+                              postStatus(r.matches ? `Original ${cap.captureId} verified intact.` : r.message),
+                            )
+                          }
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-[10px] bg-[var(--pv-fill)] px-2.5 py-1 text-xs font-medium text-[var(--pv-emerald)]"
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          <span>Verify</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!canExport}
+                          onClick={() => exportManifest(cap.captureId)}
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-[10px] bg-[var(--pv-fill)] px-2.5 py-1 text-xs font-medium text-[var(--pv-text)] disabled:opacity-40"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          <span>Manifest</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!canExport}
+                          onClick={() => setGalleryExportConfirmId(cap.captureId)}
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-[10px] bg-[var(--pv-fill)] px-2.5 py-1 text-xs font-medium text-[var(--pv-amber)] disabled:opacity-40"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          <span>Gallery Copy</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )
       )}
@@ -486,6 +595,36 @@ export const EvidenceCameraScreen: React.FC = () => {
           )}
         </div>
       )}
+
+      <ModalDialog
+        open={Boolean(galleryExportConfirmId)}
+        onClose={() => setGalleryExportConfirmId(null)}
+        title="External Gallery Export Warning"
+        subtitle="Blueprint §39.3 Safeguard"
+      >
+        <div className="space-y-4">
+          <DisclaimerBanner
+            tone="warning"
+            text="Exporting a stamped copy outside Police Vault removes app-level AES-GCM encryption and may be synced or backed up by your device gallery. The encrypted original inside the vault remains untouched."
+          />
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setGalleryExportConfirmId(null)}
+              className="min-h-[44px] rounded-[12px] bg-[var(--pv-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-text)]"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => galleryExportConfirmId && void handleConfirmGalleryCopyExport(galleryExportConfirmId)}
+              className="min-h-[44px] rounded-[12px] bg-[var(--pv-amber)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+            >
+              Export Unencrypted Derivative Copy
+            </button>
+          </div>
+        </div>
+      </ModalDialog>
     </div>
   );
 };

@@ -203,3 +203,34 @@ export function triggerBrowserDownload(bytes: Uint8Array, fileName: string, mime
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
+
+export async function deleteBlobByPath(path: string): Promise<void> {
+  memoryBlobs.delete(path);
+  try {
+    const db = await openBlobDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).delete(path);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // ignore if IDB unavailable
+  }
+}
+
+export async function restoreEncryptedBlob(path: string, encryptedBytes: Uint8Array): Promise<void> {
+  const category: BlobRecord['category'] = path.startsWith('originals/')
+    ? 'originals'
+    : path.startsWith('derivatives/')
+      ? 'derivatives'
+      : path.startsWith('working/')
+        ? 'working'
+        : 'exports';
+  await putBlobRecord({
+    path,
+    category,
+    encryptedBytes,
+    plainSize: encryptedBytes.byteLength,
+  });
+}

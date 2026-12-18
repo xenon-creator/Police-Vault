@@ -5,24 +5,37 @@ import {
   Download,
   EyeOff,
   FileText,
+  Folder,
   GitCompare,
   Languages,
+  ListPlus,
+  Mic,
+  MicOff,
   Plus,
+  QrCode,
+  Redo2,
+  Replace,
   RotateCcw,
   Save,
   ShieldCheck,
+  Sparkles,
+  Stamp,
+  Star,
+  Trash2,
 } from 'lucide-react';
 import { useVault } from '../context/VaultContext';
 import { formatUtcDisplay } from '../core/timeAndId';
-import { readVaultBlobBytes, type IntegrityCheckResult } from '../core/storage/vaultFileStore';
+import { readVaultBlobBytes, triggerBrowserDownload, type IntegrityCheckResult } from '../core/storage/vaultFileStore';
 import { readDocxBytes } from '../engines/docxEngine';
 import { krutiDevToUnicode, unicodeToKrutiDev } from '../engines/krutidevEngine';
 import {
   checkDocumentPreflight,
   computeLineDiff,
+  extractDocumentIntelligence,
   type PreflightFinding,
 } from '../engines/builtInTemplates';
-import type { WordConfidence } from '../engines/ocrAndSpeechEngine';
+import { isSpeechRecognitionAvailable, type WordConfidence } from '../engines/ocrAndSpeechEngine';
+import { buildDocumentVerificationQr } from '../engines/pdfUtilitiesEngine';
 import {
   DisclaimerBanner,
   EmptyVaultState,
@@ -36,6 +49,7 @@ import {
 
 const DOC_FILTER_OPTIONS = [
   { value: 'ALL', label: 'All' },
+  { value: 'STARRED', label: 'Starred' },
   { value: 'SCAN', label: 'Scan' },
   { value: 'DOCX', label: 'DOCX' },
   { value: 'PDF', label: 'PDF' },
@@ -45,14 +59,27 @@ const DOC_FILTER_OPTIONS = [
 type DocFilterValue = (typeof DOC_FILTER_OPTIONS)[number]['value'];
 
 export const DocumentsScreen: React.FC = () => {
-  const { db, navigate, saveDocumentText } = useVault();
+  const { db, navigate, saveDocumentText, toggleDocFavorite, can } = useVault();
   const [filter, setFilter] = useState<DocFilterValue>('ALL');
+  const [folderFilter, setFolderFilter] = useState<string>('ALL');
   const [creating, setCreating] = useState(false);
 
+  const folders = useMemo(() => {
+    const set = new Set<string>(['General']);
+    db.documents.forEach((d) => {
+      if (d.folder) set.add(d.folder);
+    });
+    return ['ALL', ...Array.from(set)];
+  }, [db.documents]);
+
   const docs = useMemo(() => {
-    if (filter === 'ALL') return db.documents;
-    return db.documents.filter((d) => d.type === filter);
-  }, [db.documents, filter]);
+    return db.documents.filter((d) => {
+      if (filter === 'STARRED' && !d.isFavorite) return false;
+      if (filter !== 'ALL' && filter !== 'STARRED' && d.type !== filter) return false;
+      if (folderFilter !== 'ALL' && (d.folder || 'General') !== folderFilter) return false;
+      return true;
+    });
+  }, [db.documents, filter, folderFilter]);
 
   const handleNewDraft = async () => {
     setCreating(true);
@@ -73,19 +100,29 @@ export const DocumentsScreen: React.FC = () => {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="max-w-full overflow-x-auto pb-1">
+        <div className="flex max-w-full flex-wrap items-center gap-2 overflow-x-auto pb-1">
           <IosSegmentedControl
             options={[...DOC_FILTER_OPTIONS]}
             value={filter}
             onChange={setFilter}
             ariaLabel="Filter documents by type"
           />
+          <select
+            value={folderFilter}
+            onChange={(e) => setFolderFilter(e.target.value)}
+            aria-label="Filter by folder"
+            className="min-h-[38px] rounded-[10px] border border-[var(--pv-border)] bg-[var(--pv-surface)] px-2.5 text-xs text-[var(--pv-text)]"
+          >
+            {folders.map((f) => (
+              <option key={f} value={f}>{f === 'ALL' ? 'All Folders' : `Folder: ${f}`}</option>
+            ))}
+          </select>
         </div>
 
         <button
           type="button"
           onClick={() => void handleNewDraft()}
-          disabled={creating}
+          disabled={creating || !can('CREATE')}
           className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[#090B0F] disabled:opacity-50"
         >
           <Plus className="h-4 w-4" />
@@ -101,8 +138,9 @@ export const DocumentsScreen: React.FC = () => {
           action={
             <button
               type="button"
+              disabled={!can('CREATE')}
               onClick={() => void handleNewDraft()}
-              className="ios-press min-h-[44px] rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+              className="ios-press min-h-[44px] rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F] disabled:opacity-40"
             >
               Create New Draft
             </button>
@@ -113,19 +151,38 @@ export const DocumentsScreen: React.FC = () => {
           {docs.map((doc) => {
             const verCount = db.documentVersions.filter((v) => v.docId === doc.docId).length;
             return (
-              <IosListRow
-                key={doc.docId}
-                onClick={() => navigate({ name: 'document_editor', docId: doc.docId })}
-                icon={<FileText className="h-4 w-4" />}
-                iconBgClass="bg-[var(--pv-primary-container)] text-[var(--pv-primary)]"
-                title={doc.title}
-                subtitle={
-                  <span className="font-mono-tabular">
-                    {doc.type} · {verCount} rev · OCR {doc.ocrStatus} · {formatUtcDisplay(doc.updatedAt)} ·{' '}
-                    {doc.originalSha256.slice(0, 8)}…
-                  </span>
-                }
-              />
+              <div key={doc.docId} className="flex items-center">
+                <button
+                  type="button"
+                  onClick={() => navigate({ name: 'document_editor', docId: doc.docId })}
+                  className="ios-press flex min-h-[56px] min-w-0 flex-1 items-center gap-3.5 px-4 py-3 text-left transition-colors hover:bg-[var(--pv-surface-variant)]/50"
+                >
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[var(--pv-primary-container)] text-[var(--pv-primary)]">
+                    <FileText className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[15px] font-medium text-[var(--pv-text)]">{doc.title}</div>
+                    <div className="font-mono-tabular mt-0.5 truncate text-xs text-[var(--pv-text-muted)]">
+                      {doc.type} · {doc.folder || 'General'} · {verCount} rev · OCR {doc.ocrStatus} ·{' '}
+                      {formatUtcDisplay(doc.updatedAt)}
+                    </div>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  aria-label={doc.isFavorite ? 'Unstar document' : 'Star document'}
+                  onClick={() => void toggleDocFavorite(doc.docId)}
+                  className="mr-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-[var(--pv-fill)]"
+                >
+                  <Star
+                    className={`h-4 w-4 ${
+                      doc.isFavorite
+                        ? 'fill-[var(--pv-primary)] text-[var(--pv-primary)]'
+                        : 'text-[var(--pv-text-muted)]'
+                    }`}
+                  />
+                </button>
+              </div>
             );
           })}
         </IosGroupedSection>
@@ -137,11 +194,18 @@ export const DocumentsScreen: React.FC = () => {
 export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId }) => {
   const {
     db,
+    settings,
+    can,
+    goBack,
     saveDocumentText,
     saveDocOcrCorrection,
     exportDoc,
     exportRedactedDocPdf,
     verifyIntegrity,
+    toggleDocFavorite,
+    moveDocFolder,
+    deleteDocumentSecure,
+    setExtendedPreferences,
     postStatus,
   } = useVault();
 
@@ -168,7 +232,14 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
   const [title, setTitle] = useState(doc?.title ?? '');
   const [bodyText, setBodyText] = useState('');
   const [undoStack, setUndoStack] = useState<string[]>([]);
+  const [redoStack, setRedoStack] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [editorFont, setEditorFont] = useState<'DEVANAGARI' | 'MONO' | 'KRUTI'>('DEVANAGARI');
+  const [folderInput, setFolderInput] = useState(doc?.folder ?? 'General');
+
+  const [showFindReplace, setShowFindReplace] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [replaceWith, setReplaceWith] = useState('');
 
   const [showKruti, setShowKruti] = useState(false);
   const [krutiDirection, setKrutiDirection] = useState<'U2K' | 'K2U'>('U2K');
@@ -184,9 +255,20 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
   const [redactBottom, setRedactBottom] = useState(0.3);
   const [integrityResult, setIntegrityResult] = useState<IntegrityCheckResult | null>(null);
 
+  const [showQrModal, setShowQrModal] = useState(false);
+  const [qrData, setQrData] = useState<{ dataUrl: string; checksum: string; payload: string } | null>(null);
+
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deleteReason, setDeleteReason] = useState('');
+
+  const [dictating, setDictating] = useState(false);
+  const speechSupported = isSpeechRecognitionAvailable();
+
   useEffect(() => {
     if (!doc) return;
     setTitle(doc.title);
+    setFolderInput(doc.folder ?? 'General');
     let cancelled = false;
     void (async () => {
       let loaded = '';
@@ -209,12 +291,31 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
       if (!cancelled) {
         setBodyText(loaded);
         setUndoStack([]);
+        setRedoStack([]);
       }
     })();
     return () => {
       cancelled = true;
     };
   }, [doc, versions, ocrResults]);
+
+  // Autosave support when enabled
+  useEffect(() => {
+    if (!settings.autosaveEnabled || !doc || !can('EDIT')) return;
+    if (undoStack.length === 0) return;
+    const timer = setTimeout(() => {
+      void saveDocumentText({
+        existingDocId: doc.docId,
+        title: title.trim() || doc.title,
+        text: bodyText,
+        type: doc.type === 'TEMPLATE_OUT' ? 'TEMPLATE_OUT' : doc.type === 'SCAN' ? 'SCAN' : 'DOCX',
+        caseId: doc.caseId,
+        tags: doc.tags,
+      });
+    }, 3500);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bodyText, settings.autosaveEnabled]);
 
   const loadVersionText = async (versionId: string): Promise<string> => {
     const v = versions.find((item) => item.versionId === versionId);
@@ -249,6 +350,8 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
     [bodyText, krutiDirection],
   );
 
+  const intelligence = useMemo(() => extractDocumentIntelligence(bodyText), [bodyText]);
+
   const lowConfWords = useMemo(() => {
     const items: Array<{ pageNo: number; words: WordConfidence[] }> = [];
     for (const ocr of ocrResults) {
@@ -275,7 +378,8 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
   }
 
   const handleTextChange = (next: string) => {
-    setUndoStack((prev) => [...prev.slice(-14), bodyText]);
+    setUndoStack((prev) => [...prev.slice(-19), bodyText]);
+    setRedoStack([]);
     setBodyText(next);
   };
 
@@ -283,7 +387,16 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
     if (undoStack.length === 0) return;
     const prev = undoStack[undoStack.length - 1];
     setUndoStack((s) => s.slice(0, -1));
+    setRedoStack((r) => [...r.slice(-19), bodyText]);
     setBodyText(prev);
+  };
+
+  const handleRedo = () => {
+    if (redoStack.length === 0) return;
+    const next = redoStack[redoStack.length - 1];
+    setRedoStack((r) => r.slice(0, -1));
+    setUndoStack((s) => [...s.slice(-19), bodyText]);
+    setBodyText(next);
   };
 
   const handleSaveVersion = async () => {
@@ -319,40 +432,118 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
     );
   };
 
+  const handleOpenQr = async () => {
+    const qr = await buildDocumentVerificationQr({
+      docId: doc.docId,
+      title: title || doc.title,
+      sha256: doc.originalSha256,
+      station: settings.officerStation,
+      updatedAt: doc.updatedAt,
+    });
+    setQrData(qr);
+    setShowQrModal(true);
+  };
+
+  const handleVoiceTyping = () => {
+    if (!speechSupported) {
+      postStatus('Voice typing unsupported in this browser / offline context.');
+      return;
+    }
+    const w = window as unknown as {
+      SpeechRecognition?: new () => { lang: string; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onend: () => void; start: () => void };
+      webkitSpeechRecognition?: new () => { lang: string; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onend: () => void; start: () => void };
+    };
+    const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+    if (!Ctor) return;
+    const rec = new Ctor();
+    rec.lang = 'en-IN';
+    setDictating(true);
+    rec.onresult = (e) => {
+      const spoken = e.results?.[0]?.[0]?.transcript ?? '';
+      if (spoken) handleTextChange(bodyText ? `${bodyText}\n${spoken}` : spoken);
+    };
+    rec.onend = () => setDictating(false);
+    rec.start();
+  };
+
+  const handleReplaceAll = () => {
+    if (!findQuery) return;
+    const updated = bodyText.split(findQuery).join(replaceWith);
+    handleTextChange(updated);
+    postStatus(`Replaced occurrences of "${findQuery}".`);
+  };
+
   return (
     <div className="space-y-5">
       <IosGroupedSection>
-        <div className="flex items-center gap-3 px-4 py-3">
-          <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2.5 px-4 py-3">
+          <div className="min-w-[200px] flex-1">
             <label className="block text-[11px] font-medium text-[var(--pv-text-muted)]">
               Document Title
             </label>
             <input
               type="text"
               value={title}
+              disabled={!can('EDIT')}
               onChange={(e) => setTitle(e.target.value)}
               className="mt-0.5 w-full bg-transparent text-[15px] font-semibold text-[var(--pv-text)] outline-none"
             />
           </div>
+
+          <button
+            type="button"
+            onClick={() => void toggleDocFavorite(doc.docId)}
+            title="Star document"
+            className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[var(--pv-fill)]"
+          >
+            <Star className={`h-4 w-4 ${doc.isFavorite ? 'fill-[var(--pv-primary)] text-[var(--pv-primary)]' : 'text-[var(--pv-text-muted)]'}`} />
+          </button>
+
           <button
             type="button"
             onClick={handleUndo}
             disabled={undoStack.length === 0}
-            className="ios-press inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] bg-[var(--pv-fill)] px-3 py-1.5 text-xs font-medium whitespace-nowrap text-[var(--pv-text)] disabled:opacity-35"
+            className="ios-press inline-flex min-h-[40px] items-center gap-1 rounded-[10px] bg-[var(--pv-fill)] px-3 py-1.5 text-xs font-medium text-[var(--pv-text)] disabled:opacity-35"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span>Undo</span>
           </button>
+          <button
+            type="button"
+            onClick={handleRedo}
+            disabled={redoStack.length === 0}
+            className="ios-press inline-flex min-h-[40px] items-center gap-1 rounded-[10px] bg-[var(--pv-fill)] px-3 py-1.5 text-xs font-medium text-[var(--pv-text)] disabled:opacity-35"
+          >
+            <Redo2 className="h-3.5 w-3.5" />
+            <span>Redo</span>
+          </button>
         </div>
 
-        <div className="font-mono-tabular flex flex-wrap items-center gap-x-2.5 gap-y-1 px-4 py-2.5 text-[11px] text-[var(--pv-text-muted)]">
-          <span className="text-[var(--pv-primary)]">{doc.type}</span>
-          <span>·</span>
-          <span>{versions.length} version(s)</span>
-          <span>·</span>
-          <span>{formatUtcDisplay(doc.updatedAt)}</span>
-          <span>·</span>
-          <HashChip sha256={doc.originalSha256} label="Original" />
+        <div className="font-mono-tabular flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[11px] text-[var(--pv-text-muted)]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[var(--pv-primary)]">{doc.type}</span>
+            <span>·</span>
+            <span>{versions.length} version(s)</span>
+            <span>·</span>
+            <span>{formatUtcDisplay(doc.updatedAt)}</span>
+            <span>·</span>
+            <HashChip sha256={doc.originalSha256} label="Original" />
+          </div>
+          <div className="flex items-center gap-2">
+            <Folder className="h-3.5 w-3.5 text-[var(--pv-primary)]" />
+            <input
+              type="text"
+              value={folderInput}
+              onChange={(e) => setFolderInput(e.target.value)}
+              onBlur={() => {
+                if (folderInput.trim() && folderInput !== (doc.folder ?? 'General')) {
+                  void moveDocFolder(doc.docId, folderInput);
+                }
+              }}
+              aria-label="Document folder"
+              className="w-28 rounded bg-[var(--pv-bg)] px-2 py-0.5 text-[11px] text-[var(--pv-text)] outline-none"
+            />
+          </div>
         </div>
       </IosGroupedSection>
 
@@ -365,6 +556,15 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
         >
           <Languages className="h-3.5 w-3.5 text-[var(--pv-primary)]" />
           <span>Kruti Dev</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowFindReplace((v) => !v)}
+          className="ios-press inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-[12px] border border-[var(--pv-border)]/70 bg-[var(--pv-surface)] px-3.5 py-2 text-xs font-medium whitespace-nowrap text-[var(--pv-text)]"
+        >
+          <Replace className="h-3.5 w-3.5 text-[var(--pv-blue)]" />
+          <span>Find / Replace</span>
         </button>
 
         <button
@@ -405,13 +605,87 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
 
         <button
           type="button"
-          onClick={() => setShowRedact(true)}
+          onClick={() => void handleOpenQr()}
           className="ios-press inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-[12px] border border-[var(--pv-border)]/70 bg-[var(--pv-surface)] px-3.5 py-2 text-xs font-medium whitespace-nowrap text-[var(--pv-text)]"
+        >
+          <QrCode className="h-3.5 w-3.5 text-[var(--pv-primary)]" />
+          <span>QR Ref</span>
+        </button>
+
+        <button
+          type="button"
+          disabled={!can('EXPORT')}
+          onClick={() => setShowRedact(true)}
+          className="ios-press inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-[12px] border border-[var(--pv-border)]/70 bg-[var(--pv-surface)] px-3.5 py-2 text-xs font-medium whitespace-nowrap text-[var(--pv-text)] disabled:opacity-40"
         >
           <EyeOff className="h-3.5 w-3.5 text-[var(--pv-crimson)]" />
           <span>Redact PDF</span>
         </button>
+
+        <button
+          type="button"
+          disabled={!can('DELETE_REQUEST')}
+          onClick={() => {
+            setDeleteConfirmText('');
+            setDeleteReason('');
+            setShowDeleteModal(true);
+          }}
+          className="ios-press inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-[12px] border border-[var(--pv-crimson)]/40 bg-[var(--pv-crimson)]/10 px-3.5 py-2 text-xs font-medium whitespace-nowrap text-[var(--pv-crimson)] disabled:opacity-35"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+          <span>Secure Delete</span>
+        </button>
       </div>
+
+      {/* Document Intelligence Suggestion Strip (§4) */}
+      {(intelligence.suggestedCrNos.length > 0 || intelligence.suggestedDocType || intelligence.suggestedDates.length > 0) && (
+        <div className="flex flex-wrap items-center gap-2 rounded-[14px] border border-[var(--pv-border)] bg-[var(--pv-surface)] px-3.5 py-2.5 text-xs">
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--pv-primary)]" />
+          <span className="font-semibold text-[var(--pv-text)]">Document Intelligence:</span>
+          {intelligence.suggestedDocType && (
+            <span className="rounded bg-[var(--pv-fill)] px-2 py-0.5 text-[11px] text-[var(--pv-primary)]">
+              Type: {intelligence.suggestedDocType}
+            </span>
+          )}
+          {intelligence.suggestedCrNos.map((cr) => (
+            <span key={cr} className="font-mono-tabular rounded bg-[var(--pv-fill)] px-2 py-0.5 text-[11px] text-[var(--pv-text-secondary)]">
+              Ref: {cr}
+            </span>
+          ))}
+          {intelligence.suggestedDates.slice(0, 2).map((dt) => (
+            <span key={dt} className="font-mono-tabular rounded bg-[var(--pv-fill)] px-2 py-0.5 text-[11px] text-[var(--pv-text-muted)]">
+              Date: {dt}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {/* Find & Replace Drawer */}
+      {showFindReplace && (
+        <div className="flex flex-wrap items-center gap-2 rounded-[14px] border border-[var(--pv-border)] bg-[var(--pv-surface)] p-3">
+          <input
+            type="text"
+            value={findQuery}
+            onChange={(e) => setFindQuery(e.target.value)}
+            placeholder="Find text…"
+            className="min-h-[38px] flex-1 rounded-[10px] border border-[var(--pv-border)] bg-[var(--pv-bg)] px-3 text-xs text-[var(--pv-text)] outline-none"
+          />
+          <input
+            type="text"
+            value={replaceWith}
+            onChange={(e) => setReplaceWith(e.target.value)}
+            placeholder="Replace with…"
+            className="min-h-[38px] flex-1 rounded-[10px] border border-[var(--pv-border)] bg-[var(--pv-bg)] px-3 text-xs text-[var(--pv-text)] outline-none"
+          />
+          <button
+            type="button"
+            onClick={handleReplaceAll}
+            className="min-h-[38px] rounded-[10px] bg-[var(--pv-primary)] px-3.5 text-xs font-semibold text-[#090B0F]"
+          >
+            Replace All
+          </button>
+        </div>
+      )}
 
       {integrityResult && (
         <DisclaimerBanner
@@ -454,27 +728,105 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
         </IosGroupedSection>
       )}
 
-      {/* Main Editor */}
-      <section className="space-y-3">
+      {/* Formatting & Font Controls Bar */}
+      <section className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[var(--pv-border)]/70 bg-[var(--pv-surface)] px-3 py-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <select
+              value={editorFont}
+              onChange={(e) => setEditorFont(e.target.value as 'DEVANAGARI' | 'MONO' | 'KRUTI')}
+              aria-label="Input & font mode"
+              className="min-h-[34px] rounded-[8px] bg-[var(--pv-bg)] px-2.5 text-xs font-medium text-[var(--pv-primary)]"
+            >
+              <option value="DEVANAGARI">Mode: Unicode EN/HI/MR</option>
+              <option value="KRUTI">Mode: Kruti Dev 010</option>
+              <option value="MONO">Mode: Monospace Register</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={() =>
+                handleTextChange(
+                  `${settings.letterheadStation || settings.officerStation}\nRef: ________ | Date: ${new Date().toISOString().slice(0, 10)}\n\n${bodyText}`,
+                )
+              }
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-[8px] bg-[var(--pv-fill)] px-2.5 text-[11px] font-medium text-[var(--pv-text)]"
+            >
+              <Stamp className="h-3 w-3 text-[var(--pv-primary)]" />
+              <span>Letterhead</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                handleTextChange(
+                  `${bodyText}\n\n${settings.letterheadSignOff || 'Authorized Signatory & Station Seal Placeholder'}\n(${settings.officerDisplayName})`,
+                )
+              }
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-[8px] bg-[var(--pv-fill)] px-2.5 text-[11px] font-medium text-[var(--pv-text)]"
+            >
+              <span>+ Seal / Sign</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleTextChange(`${bodyText}\n• `)}
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-[8px] bg-[var(--pv-fill)] px-2.5 text-[11px] font-medium text-[var(--pv-text)]"
+            >
+              <ListPlus className="h-3 w-3" />
+              <span>Bullet</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleTextChange(`${bodyText}\n---PAGE_BREAK---\n`)}
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-[8px] bg-[var(--pv-fill)] px-2.5 text-[11px] font-medium text-[var(--pv-text)]"
+            >
+              <span>Page Break</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleVoiceTyping}
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-[8px] bg-[var(--pv-fill)] px-2.5 text-[11px] font-medium text-[var(--pv-text)]"
+            >
+              {dictating ? <MicOff className="h-3 w-3 text-[var(--pv-crimson)]" /> : <Mic className="h-3 w-3 text-[var(--pv-emerald)]" />}
+              <span>{dictating ? 'Listening…' : 'Voice Type'}</span>
+            </button>
+          </div>
+
+          <label className="flex items-center gap-2 text-[11px] text-[var(--pv-text-muted)]">
+            <input
+              type="checkbox"
+              checked={Boolean(settings.autosaveEnabled)}
+              onChange={(e) => setExtendedPreferences({ autosaveEnabled: e.target.checked })}
+              className="h-3.5 w-3.5 accent-[var(--pv-primary)]"
+            />
+            <span>Autosave</span>
+          </label>
+        </div>
+
         <textarea
           value={bodyText}
+          disabled={!can('EDIT')}
           onChange={(e) => handleTextChange(e.target.value)}
           rows={14}
           spellCheck={false}
           placeholder="Document text (Unicode Devanagari / English / Kruti Dev 010)…"
-          className="font-devanagari w-full rounded-[16px] border border-[var(--pv-border)]/70 bg-[var(--pv-surface)] p-4 text-[15px] leading-relaxed text-[var(--pv-text)] outline-none focus:border-[var(--pv-primary)]"
+          className={`${editorFont === 'MONO' ? 'font-mono-tabular' : 'font-devanagari'} w-full rounded-[16px] border border-[var(--pv-border)]/70 bg-[var(--pv-surface)] p-4 text-[15px] leading-relaxed text-[var(--pv-text)] outline-none focus:border-[var(--pv-primary)]`}
         />
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="font-mono-tabular text-xs text-[var(--pv-text-muted)]">
-            {bodyText.length} chars · {bodyText.split('\n').length} lines
+            {bodyText.length} chars · {bodyText.split('\n').length} lines · {editorFont}
           </span>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              disabled={!can('EXPORT')}
               onClick={() => void exportDoc(doc.docId, false)}
-              className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-fill)] px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-[var(--pv-text)]"
+              className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-fill)] px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-[var(--pv-text)] disabled:opacity-40"
             >
               <Download className="h-3.5 w-3.5" />
               <span>DOCX</span>
@@ -482,8 +834,9 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
 
             <button
               type="button"
+              disabled={!can('EXPORT')}
               onClick={() => void exportDoc(doc.docId, true)}
-              className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-fill)] px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-[var(--pv-text)]"
+              className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-fill)] px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-[var(--pv-text)] disabled:opacity-40"
             >
               <Download className="h-3.5 w-3.5" />
               <span>PDF</span>
@@ -492,7 +845,7 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
             <button
               type="button"
               onClick={() => void handleSaveVersion()}
-              disabled={saving}
+              disabled={saving || !can('EDIT')}
               className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[#090B0F] disabled:opacity-50"
             >
               <Save className="h-3.5 w-3.5" />
@@ -533,6 +886,101 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
           ))}
         </IosGroupedSection>
       </section>
+
+      {/* QR Verification Modal */}
+      <ModalDialog
+        open={showQrModal}
+        onClose={() => setShowQrModal(false)}
+        title="QR Document Verification Badge"
+        subtitle="Embed or download QR code linking to local SHA-256 fingerprint"
+      >
+        {qrData && (
+          <div className="space-y-4 text-center">
+            <img
+              src={qrData.dataUrl}
+              alt="Document QR Badge"
+              className="mx-auto h-48 w-48 rounded-[12px] border border-[var(--pv-border)] bg-white p-2"
+            />
+            <div className="font-mono-tabular text-xs text-[var(--pv-text-secondary)]">
+              Ref Checksum: <span className="text-[var(--pv-primary)]">{qrData.checksum}</span>
+            </div>
+            <pre className="font-mono-tabular max-h-28 overflow-y-auto rounded-[10px] bg-[var(--pv-bg)] p-2.5 text-left text-[10px] text-[var(--pv-text-muted)]">
+              {qrData.payload}
+            </pre>
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await fetch(qrData.dataUrl);
+                const ab = await res.arrayBuffer();
+                triggerBrowserDownload(new Uint8Array(ab), `${doc.docId}_qr.png`, 'image/png');
+              }}
+              className="min-h-[42px] rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+            >
+              Download QR PNG
+            </button>
+          </div>
+        )}
+      </ModalDialog>
+
+      {/* Secure Delete Modal */}
+      <ModalDialog
+        open={showDeleteModal}
+        onClose={() => setShowDeleteModal(false)}
+        title="Secure Deletion Workflow"
+        subtitle="Blocked automatically if linked case has Legal Hold enabled"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setShowDeleteModal(false)}
+              className="min-h-[42px] rounded-[12px] bg-[var(--pv-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-text)]"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={deleteConfirmText.trim().toUpperCase() !== 'DELETE'}
+              onClick={async () => {
+                const res = await deleteDocumentSecure(doc.docId, deleteReason);
+                setShowDeleteModal(false);
+                if (res.deleted) goBack();
+              }}
+              className="min-h-[42px] rounded-[12px] bg-[var(--pv-crimson)] px-4 py-2 text-xs font-semibold text-white disabled:opacity-40"
+            >
+              Confirm Secure Delete
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-xs">
+          <DisclaimerBanner
+            tone="warning"
+            text="Deletes encrypted vault blobs from browser IndexedDB and logs an immutable DELETE audit event. Note: underlying OS flash storage or external backups may retain historical copies."
+          />
+          <div>
+            <label className="block text-[11px] text-[var(--pv-text-muted)]">Reason for deletion</label>
+            <input
+              type="text"
+              value={deleteReason}
+              onChange={(e) => setDeleteReason(e.target.value)}
+              placeholder="Duplicate draft / Retention schedule expiry"
+              className="mt-1 min-h-[38px] w-full rounded-[10px] border border-[var(--pv-border)] bg-[var(--pv-bg)] px-3 text-xs text-[var(--pv-text)]"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-[var(--pv-text-muted)]">
+              Type <span className="font-bold text-[var(--pv-crimson)]">DELETE</span> to confirm
+            </label>
+            <input
+              type="text"
+              value={deleteConfirmText}
+              onChange={(e) => setDeleteConfirmText(e.target.value)}
+              placeholder="DELETE"
+              className="mt-1 min-h-[38px] w-full rounded-[10px] border border-[var(--pv-border)] bg-[var(--pv-bg)] px-3 text-xs text-[var(--pv-text)]"
+            />
+          </div>
+        </div>
+      </ModalDialog>
 
       {/* Kruti Dev Sheet */}
       <ModalDialog

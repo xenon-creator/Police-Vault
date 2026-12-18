@@ -91,3 +91,11 @@ body {
   transition-duration: 0.01ms !important;
   animation-duration: 0.01ms !important;
 }
+
+.font-scale-large {
+  font-size: 17.5px;
+}
+
+.font-scale-xl {
+  font-size: 19.5px;
+}
