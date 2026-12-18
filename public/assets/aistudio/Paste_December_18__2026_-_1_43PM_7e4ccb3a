@@ -1,0 +1,486 @@
+Markdown Live Preview
+Open
+Copy
+Export PDF
+Reset
+
+539540541542543544545546547548549550551552553554555556557558559560561562563564565566567568569570571572
+# Police Vault: Detailed Implementation & Build Plan
+
+**Product:** Police Vault, an Android-only, offline-first police documentation, evidence and forensic workspace
+**Owner:** CODELANCER CYBER SECURITY AND FORENSICS PVT. LTD.
+**Source of truth for requirements:** `docs/blueprint-full.pdf` (v1.1 to v1.5, 30 pages)
+**This file:** how we build it. Slice by slice, with acceptance criteria.
+**Plan version:** 2.0 (December 2026)
+
+---
+…commit as "<ID>: description". Do not touch unrelated modules. Put any new
+ideas in docs/later.md.
+```
+
+
+Police Vault: Detailed Implementation & Build Plan
+Product: Police Vault, an Android-only, offline-first police documentation, evidence and forensic workspace Owner: CODELANCER CYBER SECURITY AND FORENSICS PVT. LTD. Source of truth for requirements: docs/blueprint-full.pdf (v1.1 to v1.5, 30 pages) This file: how we build it. Slice by slice, with acceptance criteria. Plan version: 2.0 (December 2026)
+
+0. How to use this plan (humans and agents)
+Work in slices (IDs like P2-S3). One slice at a time. Never start a slice whose dependencies are not marked done.
+Every slice has: Goal, Depends on, Tasks, Files/Packages, Acceptance criteria, Tests. A slice is done only when all acceptance criteria pass and the Definition of Done (section 12) is met.
+Before stopping any slice: ./gradlew assembleDebug and ./gradlew testDebugUnitTest must pass. Then commit with the message format P2-S3: short description.
+Anything not in the current slice goes in docs/later.md. Do not add scope silently.
+Never guess library versions. Look up current stable versions from official docs and record them in gradle/libs.versions.toml plus docs/decisions.md.
+Where this plan says SPIKE, produce a short written result in docs/spikes/<name>.md (options tried, numbers, decision) before building the real thing.
+If a requirement is impossible or unsafe as written, stop and write it in docs/open-questions.md rather than faking it.
+Status legend: [ ] not started, [~] in progress, [x] done, [!] blocked
+
+1. Non-negotiable product rules (from the blueprint)
+#	Rule	Where it bites
+R1	Originals are never overwritten, edited, cropped, compressed or watermarked. Edits create derivatives that record the parent hash.	Scan, import, evidence camera, redaction, compare
+R2	SHA-256 is computed immediately on import/capture and stored.	Import pipeline, camera, evidence vault
+R3	Incoming files are untrusted: validate MIME + magic bytes + extension + size; safe ZIP handling.	Open-with, import, forensic imports
+R4	Never fabricate GPS, landmarks, tower locations, facts or OCR confidence. Show unavailable / unmapped / unverified.	Camera, cell-site, AI
+R5	No network calls in core flows. Online features are isolated, optional, off by default.	Entire app
+R6	No secrets in APK, assets, DB or source.	OSINT, AI, sync
+R7	Automated checks never certify legal correctness. Hash does not prove chain of custody or admissibility. Cell-site is not exact location. IP is not identity.	UI copy, reports
+R8	AI output is labelled, reviewed and approved before insertion; it never overwrites the original.	AI assistant
+R9	No automatic guilt, suspect scoring, FIR generation or legal conclusion.	Forensics, AI, OSINT
+R10	Every sensitive action (create, edit, view, export, delete, backup, import) writes an audit event.	All modules
+R11	Content access is separate from platform administration (Super Admin does not imply case-content access).	RBAC
+R12	Fake test data only. No real case, personal or telecom data in the repo, fixtures or screenshots.	Everything
+2. Decisions log (resolve early, record in docs/decisions.md)
+ID	Decision	Options	Recommendation	Decide by
+D1	DOCX editor approach	(a) own simplified-model editor, (b) commercial SDK, (c) WebView rich-text editor + converter, (d) hybrid	SPIKE in P3-S1; default to (a) for generation plus (c)/(a) for basic editing; keep "Open in Word/WPS" fallback	Start of Phase 3
+D2	Database encryption	(a) SQLCipher via Room, (b) plain Room + encrypted file store	(a) if the licence and size are acceptable; otherwise field-level encryption of sensitive columns	Start of Phase 1
+D3	Full-text search engine	Room @Fts4 vs FTS5	Room officially supports FTS3/FTS4 entities. FTS5 needs a bundled SQLite build and is not guaranteed in the framework SQLite. Use FTS4 for MVP, SPIKE FTS5 later	P1-S3
+D4	Distribution	Private APK/MDM, Play Store, both	Private APK first; Play policy review later (sensitive permissions)	Before Phase 6
+D5	PDF library	PdfDocument only vs adding a PDF toolkit (e.g. PdfBox-Android)	PdfDocument for generation; toolkit for merge/split/searchable layer. Check licence of each	P3-S5
+D6	Min Android version	API 26 vs 29+	API 26 default; revisit after the target device matrix	P0
+D7	Backend (Phase 6)	None, department server, cloud	Required for multi-user RBAC, sync, OSINT proxy. Separate repo	Before Phase 6
+D8	Kruti Dev strategy	Hand-built mapping tables vs library	Own mapping engine + regression corpus (blueprint requires a dedicated engine)	P3-S3
+D9	Timestamp trust	Device clock only vs signed time source	Store device time + offset + monotonic delta; flag suspicious clock; never present as trusted time	P4-S1
+D10	Package name	com.codelancer.policevault	Confirm	P0
+3. Technology stack
+Layer	Choice	Notes
+Language	Kotlin	Coroutines + Flow
+UI	Jetpack Compose, Material 3 + custom design system	Dark default
+Architecture	Clean Architecture, feature modules, MVVM/MVI with unidirectional state	
+DI	Hilt (or Koin)	Pick once in P0
+DB	Room + SQLite (+ SQLCipher per D2)	FTS per D3
+Prefs	DataStore	Auto-lock timeout, UI prefs
+Security	Android Keystore, BiometricPrompt	
+Camera	CameraX	
+Location	Fused Location Provider	Foreground only
+OCR	ML Kit Text Recognition: Latin + Devanagari, bundled models	Offline. Tesseract as fallback SPIKE
+Image	Android Bitmap pipeline; OpenCV only if the spike shows a need	Edge detection/deskew
+PDF	PdfDocument, PdfRenderer, optional toolkit (D5)	
+DOCX	Custom OOXML engine (D1)	
+Background	WorkManager	Landmark resolve, thumbnails, exports
+Speech	Android TTS, SpeechRecognizer (device-dependent)	Offline varies
+Charts/graph	Compose Canvas / lightweight chart lib	Forensics
+Network (optional)	Retrofit + OkHttp, isolated module	Off by default
+Test	JUnit, Turbine, Robolectric, Compose UI test, instrumented tests on device	
+Quality	ktlint/detekt, dependency scanning, R8 for release	
+Fonts: bundle Noto Sans Devanagari and a Latin sans-serif; use for UI, OCR correction screen, PDF, DOCX.
+
+4. Architecture & repository layout
+PoliceVault/
+├─ app/                       # Application, navigation host, DI wiring
+├─ core/
+│  ├─ common/                 # Result types, dispatchers, time, ids
+│  ├─ database/               # Room DB, DAOs, entities, migrations, FTS
+│  ├─ security/               # Lock, keystore, crypto, hashing, audit
+│  ├─ storage/                # Encrypted file store, originals/derivatives
+│  ├─ designsystem/           # Theme, components, typography, icons
+│  └─ network/                # (optional, isolated) Retrofit/OkHttp
+├─ engine/
+│  ├─ docx/                   # OOXML read/write/template-fill
+│  ├─ pdf/                    # Generate, merge, split, redact, text layer
+│  ├─ krutidev/               # Unicode <-> Kruti Dev
+│  ├─ ocrpipeline/            # Preprocess + ML Kit wrapper
+│  └─ speech/                 # TTS / STT adapters
+├─ feature/
+│  ├─ home/  ├─ lock/  ├─ scanner/  ├─ ocr/  ├─ documents/  ├─ templates/
+│  ├─ incomingshare/  ├─ evidencecamera/  ├─ cases/  ├─ registers/
+│  ├─ forensics/  ├─ workflow/  ├─ admin/  ├─ audio/  ├─ ai/  ├─ osint/
+├─ shared/                    # Cross-feature models and UI components
+├─ docs/                      # blueprint, plan, decisions, spikes, later, open-questions
+└─ fixtures/                  # Synthetic test data ONLY
+Dependency rules: feature -> engine/core/shared; engine -> core; core never depends on feature; network is only referenced from optional features through interfaces. Start with packages in a single module if speed matters, then split to Gradle modules once APIs stabilise.
+
+4.1 Storage layout (app-private)
+files/vault/
+  originals/<yyyy>/<capture_or_import_id>.<ext>     # immutable, read-only after write
+  derivatives/<parent_id>/<derivative_id>.<ext>
+  working/<doc_id>/current.<ext>                    # editable working copies
+  exports/<export_id>/...                           # transient, cleaned by policy
+  index/                                            # search index, thumbnails (rebuildable)
+Originals are written once, hashed, marked read-only in the DB (immutable = true), and never opened with write mode.
+
+5. Data model (Room entities)
+Entity	Key fields
+UserSession (local)	id, displayName, role, scopeRef, lockPolicy
+CaseEntity	caseId, crNo, station, type, status, assignedOfficer, createdAt, tags, legalHold
+DocumentEntity	docId, caseId?, title, type, mime, originalId, currentVersionId, createdAt, updatedAt, ocrStatus
+DocumentVersionEntity	versionId, docId, parentVersionId, filePath, sha256, createdAt, action, appVersion
+ImportRecordEntity	importId, sourceName, sourceUri(meta), originalFileName, mime, detectedType, size, sha256, importedAt, status, reason
+EvidenceItemEntity	evidenceId, caseId?, kind, originalPath, sha256, importedAt, metadataJson, immutable
+EvidenceCaptureEntity	captureId, caseId?, incidentId?, originalSha256, capturedAt, tzOffset, deviceTimeRaw, clockFlag, lat?, lon?, accuracyM?, locationSource, landmarkLabel?, landmarkType, landmarkSource?, landmarkResolvedAt?, notes, officerRef, derivativeOf?
+OcrResultEntity	ocrId, docId, pageNo, lang, text, avgConfidence, wordConfidenceJson, correctedText
+TemplateEntity / TemplateVersionEntity	templateId, name, category, version, effectiveDate, owner, checksum, filePath, fieldsJson
+RegisterEntity / RegisterRowEntity	registerId, type, columnsJson / rowId, serial, valuesJson, editedAt, history
+WorkflowTaskEntity	taskId, linkedRecord, assignee, dueDate, status, priority, repeatRule
+ReviewEventEntity	docVersion, reviewer, action, timestamp, comment
+AuditEventEntity	auditId, actor, action, objectRef, timestamp, device, outcome, prevHash (chain)
+BackupManifestEntity	backupId, createdAt, filesJson, hashes, keyRef
+LanguagePackEntity	language, engine, version, offlineReady, size
+ForensicDatasetEntity	datasetId, caseId, kind, provider, requestingAuthority, receiptDate, scope, handlingNotes, sha256, importProfile
+ForensicRecordEntity	recordId, datasetId, sourceFile, rowOrPage, rawJson, normalizedJson, tsUtc, tsOriginal, tzOffset
+Audit tamper-evidence (local): each AuditEventEntity stores prevHash = SHA-256(prev record fields), so edits to history are detectable. State plainly that this is tamper-evident, not tamper-proof; department deployments need a server-side audit.
+
+6. Security design
+6.1 App lock
+BiometricPrompt with BIOMETRIC_STRONG and device credential fallback, plus an in-app PIN (hashed with a slow KDF, salted, stored via Keystore-wrapped key).
+Auto-lock on a configurable timeout and on process background; re-lock on screen-off.
+FLAG_SECURE on sensitive screens; blank the recents thumbnail.
+Lockout and backoff after repeated failures.
+API-level caveats: combining strong biometrics with device credentials has API-level restrictions when using crypto objects. Verify on the lowest supported API in the P1-S1 spike.
+6.2 Encryption
+Master key in Android Keystore (hardware-backed where available). Data keys wrapped by it.
+Files: authenticated encryption (AES-GCM via Jetpack Security-style streaming or a custom AEAD stream). Check that the chosen library is not deprecated.
+DB: per D2.
+Backups: user-passphrase- or key-wrapped encrypted archive plus a restore drill.
+6.3 Import hardening (R3)
+Pipeline: receive URI -> copy to staging (size cap, streaming) -> sniff magic bytes -> check MIME + extension agree -> type-specific validation -> hash -> encrypt into originals -> ImportRecord -> route.
+
+No raw filesystem paths. Content URIs only. Persist read permission only if needed.
+Size caps per type; timeouts; reject password-protected or corrupt files with a clear retry path.
+ZIP: cap entry count, total uncompressed size and ratio; reject .. and absolute paths; no nested-archive recursion beyond a limit; per-entry type validation.
+DOCX/XLSX are ZIPs: validate as OOXML and reject macros (vbaProject.bin) and external relationships.
+PDF: reject or warn on embedded JavaScript and launch actions; never execute.
+6.4 Threat model (write docs/threat-model.md in P1)
+Lost/stolen device, malicious attachment, compromised OS/rooted device (detect and warn), unauthorised export, backup leakage, screen capture, clipboard leakage, device gallery sync of exported copies, forged timestamps, mock location.
+
+7. Phased delivery
+Phases are sequential in dependency but slices within a phase can be reordered. Each phase ends with a gate.
+
+Phase 0: Environment & skeleton
+P0-S1 Environment check
+
+Goal: reproducible toolchain.
+Tasks: JDK 17, Android SDK, platform-tools, device detected via adb devices; version catalog; ktlint/detekt.
+Done when: blank app installs on a physical device.
+P0-S2 Project skeleton + design system
+
+Tasks: Compose app, theme (Obsidian #090B0F, Gold #C8A45D, Steel #BFC5CC, Graphite #252A33), typography with Noto Sans Devanagari, bottom nav (Home, Documents, Scan, Templates, More), 6 quick-action cards, reduced-motion respect, large touch targets (48dp min).
+Acceptance: Hindi, Marathi and English sample lines render correctly (conjuncts and matras); contrast ratios meet WCAG AA on all text.
+P0-S3 Repo docs
+
+Tasks: AGENTS.md, docs/decisions.md, docs/later.md, docs/open-questions.md, docs/threat-model.md (stub), fixtures/README.md (synthetic-only rule).
+Gate P0: builds, installs, theme and fonts verified on device.
+
+Phase 1: Core security, database, storage, audit
+P1-S1 App lock
+
+Depends: P0.
+Tasks: onboarding (set PIN, enable biometric), lock screen, auto-lock via DataStore, FLAG_SECURE, lockout backoff.
+Files: core/security/lock/*, feature/lock/*.
+Acceptance: cold start requires unlock; background beyond timeout re-locks; recents thumbnail hidden; wrong PIN backoff works.
+Tests: unit tests for PIN hashing and timeout logic; instrumented lock-flow test.
+P1-S2 Crypto & encrypted file store
+
+Tasks: Keystore master key, AEAD file streams, VaultFileStore API (writeOriginal, openRead, writeDerivative, delete), read-only enforcement for originals.
+Acceptance: file bytes on disk are not readable plaintext; an attempt to rewrite an original throws; large files (100 MB) stream without OOM.
+Tests: round-trip encrypt/decrypt, tamper detection (flip a byte -> fail), original immutability.
+P1-S3 Database & search
+
+Tasks: Room schema (section 5), migrations scaffold with exported schemas, encrypted DB per D2, FTS entity for documents/OCR text/tags (D3), DAO tests.
+Acceptance: migration test passes; search returns results by filename, OCR text, case ref, tag; index rebuild works.
+P1-S4 Hashing & integrity
+
+Tasks: streaming HashUtil.sha256() (and SHA-512 option), IntegrityVerifier (re-hash and compare to stored), integrity status in DB.
+Acceptance: known-vector tests pass; modifying a stored file is detected.
+P1-S5 Audit logger
+
+Tasks: AuditLogger with hash-chained events, event taxonomy (create/edit/view/export/delete/backup/import/login/role-change), audit viewer screen (read-only).
+Acceptance: every P1 action emits an event; chain verification detects a tampered row.
+P1-S6 Threat model + privacy dashboard stub
+
+Tasks: docs/threat-model.md; privacy dashboard showing storage use, language packs, backup status, recent access events.
+Gate P1: encrypted storage, lock, DB, hashing and audit verified; unit tests green; threat model drafted.
+
+Phase 2: Scan, OCR, incoming share
+P2-S1 Camera scanner (multi-page)
+
+Tasks: CameraX capture, page strip, reorder, delete, retake, rotate; gallery/PDF import into the same session; save originals via VaultFileStore (hash + audit).
+Acceptance: 10-page capture survives rotation and process death; original JPEGs preserved untouched.
+P2-S2 Page processing
+
+Tasks: edge detection and perspective correction (SPIKE: ML-based vs OpenCV vs manual four-corner handles), crop, deskew, contrast/denoise/shadow removal. Processing writes derivatives only.
+Acceptance: processed page is a derivative with parentSha256 recorded; manual corner adjustment always available as a fallback.
+P2-S3 OCR engine
+
+Tasks: engine/ocrpipeline wrapping ML Kit Latin + Devanagari (bundled); language choice (auto/Hindi/Marathi/English); per-page results with confidence; runs in a worker with progress.
+Acceptance: works in airplane mode; mixed Hindi + English lines handled; results stored in OcrResultEntity.
+Note: Marathi uses the Devanagari model. Validate against the real sample corpus, since accuracy claims need evidence (blueprint requirement).
+P2-S4 OCR correction screen
+
+Tasks: side-by-side image and text, low-confidence highlighting, edit with Devanagari-safe text field, page navigation, save corrected text separately from raw OCR.
+Acceptance: raw OCR is preserved; corrected copy is a separate version; undo/redo works.
+P2-S5 Incoming share receiver
+
+Tasks: manifest intent filters for ACTION_VIEW, ACTION_SEND, ACTION_SEND_MULTIPLE (DOCX, PDF, JPG/PNG, text); import pipeline (section 6.3); Import Review screen (filename, type, size, source, status); route DOCX -> editor, PDF -> viewer, image -> scanner/OCR, text -> text editor; batch import queue with retry/skip/duplicate detection; import summary.
+Acceptance: same file from WhatsApp, Gmail, Telegram and Files imports correctly; original shared file is never modified; malformed/oversized/password-protected files rejected cleanly.
+Honest UX copy: the app appears in "Open with"/Share; Android lets the user choose.
+P2-S6 Duplicate detection
+
+Tasks: hash-based exact duplicate check on import; "similar document" suggestions (never auto-delete).
+Gate P2: scan -> OCR -> correct -> saved, fully offline; import matrix from at least 3 sender apps passes.
+
+Phase 3: Documents, DOCX, PDF, Kruti Dev, templates
+P3-S1 DOCX SPIKE (D1)
+
+Build a corpus of 15+ synthetic DOCX files (tables, headers/footers, images, page breaks, numbered lists, Hindi/Marathi text). Try approaches (a), (c) and a commercial SDK trial. Measure fidelity, size, speed, licence cost. Output docs/spikes/docx.md with a decision.
+P3-S2 DOCX generation engine
+
+Tasks: minimal OOXML writer (paragraphs, headings, bold/italic/underline, size/font/colour, alignment, simple tables, images, page breaks, headers/footers/page numbers, margins and page size); template fill with run-merging for split placeholders; font embedding or fallback strategy for Devanagari.
+Acceptance: output opens in Word and LibreOffice without repair prompts; Hindi/Marathi render; OCR-corrected text -> DOCX -> reopen in app round trip.
+Tests: XML well-formedness, golden-file comparisons, placeholder split-run test.
+P3-S3 Kruti Dev engine (D8)
+
+Tasks: Unicode <-> Kruti Dev mapping with ordering rules (matra reordering, half-forms/conjuncts, reph), conversion preview before applying to selection, visible mode indicator, regression corpus of known pairs.
+Acceptance: all corpus pairs pass; failures reported, not silently altered. Treat as proof-of-concept until validated by native users.
+P3-S4 DOCX editor (basic -> extended)
+
+Tasks: open, edit, save as new version; font family/size, bold/italic/underline, colour/highlight, alignment, bullets/numbering, indentation, line spacing; tables (insert/edit); images; find/replace; undo/redo; autosave and version history; Hindi/Marathi/English typing and Kruti Dev mode.
+Acceptance: DOCX quality gate on the corpus, with a documented list of unsupported elements and a warning when a file contains them; "Open in Word/WPS" fallback.
+Principle: never silently drop content. If an element is unsupported, preserve it untouched in the XML or warn before saving.
+P3-S5 PDF engine (D5)
+
+Tasks: generate PDF from documents via Canvas drawing with a bundled Devanagari font (Android text layout handles shaping); searchable PDF (invisible OCR text layer); merge, split, rotate, compress, page extraction; PDF viewer (PdfRenderer).
+Acceptance: Hindi text selectable/searchable; merge/split preserve page content; large PDFs (200 pages) do not crash on a low-RAM device.
+P3-S6 Templates Studio
+
+Tasks: built-in templates (Case Diary, Investigation Report, Incident Report, Aavhal, Daily Report, Spot Report, Official Letter, Notice, Panchnama, Seizure Memo, Statement, Court Submission, Compliance Report, Leave Application, Duty Order) as placeholders pending official samples from pilot users; field forms; generate editable DOCX + PDF; template versioning (version, effective date, checksum).
+Acceptance: fill -> preview -> save -> export works offline; template changes create a new version.
+P3-S7 Custom template builder & form builder
+
+Tasks: upload DOCX/PDF -> detect candidate fields -> user review of mapping (never assume perfect auto-mapping); field types (text, date, dropdown, checkbox, number, attachment, signature placeholder); conditional fields; required-field validation; reusable field groups; station/dept/user libraries.
+P3-S8 Quality checker & document compare
+
+Tasks: preflight (missing fields, blank pages, inconsistent dates, duplicate paragraphs, overflow, missing signature placeholders, unreadable scan warnings); pre-export checklist; two-version diff (inserted/removed/changed).
+Acceptance: checker output labelled "assistive, not legal certification".
+P3-S9 Redaction
+
+Tasks: select regions/text -> preview -> rasterise affected pages for guaranteed removal (or true content-stream removal if proven) -> exported copy is a separate file + audit event; automated leakage test re-extracts text/metadata from the output.
+Acceptance: hidden text cannot be extracted from the redacted copy; original untouched; metadata scrubbed.
+Gate P3: scan -> editable DOCX works end to end; template -> DOCX/PDF works; Kruti Dev corpus passes; redaction leakage test passes.
+
+Phase 4: GPS evidence camera, case & evidence vault, registers
+P4-S1 Evidence camera (capture)
+
+Tasks: CameraX preview with flash, focus, zoom, exposure, front/rear; Incident Capture mode showing GPS readiness, accuracy radius and timestamp before capture; Verified Fix (threshold + officer override with reason), Capture Now, No Location, Offline modes; multi-photo incident sets.
+Location: foreground only, user-initiated, visibly indicated; handle precise vs approximate permission (label approximate clearly); no background tracking.
+Integrity: hash at capture; original immutable; record location_source, accuracy, device time + offset, mock-location flag (Location.isMock where available), suspicious-clock flag.
+Acceptance: deny permission -> still captures with "location unavailable"; indoors/poor signal shows no fabricated coordinates.
+P4-S2 Landmark resolution
+
+Tasks: reverse geocode when online or from a cached offline dataset; states unavailable | approximate | resolved; manual landmark label stored separately from automatic; WorkManager retry for deferred resolution without changing capture time.
+Acceptance: never invents a landmark; records lookup source and time.
+P4-S3 Evidence gallery & derivatives
+
+Tasks: albums (Incident Photos, Case Evidence, Unassigned), filters (date, case, incident, station, location), photo detail (coordinates, landmark, timestamp, accuracy, hash, notes), stamped/annotated derivative with parent hash, export package (images + metadata sheet + hashes + manifest), optional Android gallery export via MediaStore with a clear warning about backup/sync exposure.
+Acceptance: original SHA-256 unchanged after generating a stamped copy; gallery export only after explicit user action.
+P4-S4 Incident map view
+
+Tasks: map of captures with accuracy circles, no building-level implication; chronological sequence view; location schedule export (photo ID, time, lat, lon, accuracy, landmark source). Map tiles optional/offline-pack later.
+Acceptance: uncertain coordinates never rendered as exact pins.
+P4-S5 Case Vault
+
+Tasks: create/edit case (CR ref, station, type, assignee), link documents/evidence/tasks, timeline, tags, case-scoped search, exportable document index, legal-hold flag.
+Acceptance: files are linked only after explicit user confirmation (an imported file is never auto-declared evidence).
+P4-S6 Evidence Vault
+
+Tasks: import evidence (photos, video, files) -> Evidence ID, metadata, import time, SHA-256, immutable original; integrity verification screen; export log; access audit.
+Acceptance: tamper test (modify stored bytes) is detected; UI states that a hash supports integrity only and does not prove chain of custody.
+P4-S7 Registers & batch documents
+
+Tasks: Inward/Outward, Visitor, Duty, Movement, Property, Dispatch, Pending Work registers; custom columns, serial numbers, filters, sort, edit history; CSV export, XLSX (library or later), PDF export; batch generation from CSV/Excel -> many notices/letters with a mapping wizard and a preview of the first N.
+Acceptance: 500-row batch generates without OOM; errors listed per row, none silently dropped.
+Gate P4: camera/evidence integrity tests pass; case + evidence + registers work offline; audit covers all actions.
+
+Phase 5: Forensic analyzer suite
+Design rule for every analyzer: raw records immutable; normalized data and charts are derived; every number and chart element drills down to source file + row/page.
+
+P5-S1 Data foundation
+
+Tasks: import wizard (CSV/XLSX/JSON/XML/text-PDF; scanned PDF -> OCR + manual validation), column mapping, delimiter/encoding detection, versioned provider import profiles, ForensicDatasetEntity metadata capture (case ID, requesting authority, provider, receipt date, scope, handling notes), normalization (timestamp stored as UTC + offset + original string; phone numbers keep raw + country context; IPv4/IPv6 parsing; provider raw columns preserved), data-quality report (duplicates, missing timestamps, invalid numbers, inconsistent durations, timezone ambiguity).
+Acceptance: sample datasets import reproducibly; malformed rows are reported, never silently discarded; every normalized row points back to file + row.
+P5-S2 CDR analyzer
+
+Tasks: per-number counts/durations/first-last interaction, top/frequent contacts, missed/unanswered patterns, day/hour charts, reciprocal view, common contacts, merged multi-file view with provider identity, timeline with filters.
+Acceptance: results match independent manual calculations on a known synthetic sample.
+P5-S3 IPDR analyzer
+
+Tasks: session timeline, destination frequency, protocol distribution, traffic volume, overlap analysis, CGNAT/NAT validation (timestamp, timezone, public IP, translated source port, provider mapping).
+Acceptance: missing source port or ambiguous timezone is flagged as an explicit attribution limitation; UI states that IP alone does not identify a person.
+P5-S4 Cell-site / tower analyzer
+
+Tasks: extract Cell ID/eNodeB/gNodeB/LAC/TAC/sector; map IDs to provider-supplied reference data; event sequence; repeated-site detection; multi-number overlap; export with dataset version and uncertainty notes.
+Acceptance: no tower mapping -> shows unmapped, never a guessed location; never an exact GPS pin; coverage/uncertainty labelled.
+P5-S5 Tower dump / bulk review
+
+Tasks: scoped import (case, time, location scope recorded), reduce by time/cell/identifier, frequency and overlap, default masked/pseudonymised identifiers, reviewer approval + audit before bulk export.
+P5-S6 Correlation engine & timeline
+
+Tasks: unified timeline across CDR/IPDR/cell-site/device/CCTV/documents; timezone/DST/clock-offset notes; configurable correlation windows; transparent rule-based scoring (no opaque AI score); conflicting timestamps warned.
+P5-S7 Communication graph & anomaly review
+
+Tasks: interactive graph (pan, zoom, search, filter, depth control, aggregation, time slices), shared-node view, export as image/PDF + underlying data; anomaly flags with rule, inputs, threshold and source rows; no suspect ranking.
+Acceptance: node/edge tap shows exact source rows.
+P5-S8 Additional analyzers
+
+Subscriber/CAF record analyzer, IMEI/IMSI association, device-timeline importer (documented formats only), file metadata, image EXIF, email header (Received chain, SPF/DKIM/DMARC when present), URL/domain/IP parser (enrichment only from authorised sources, with retrieval time), hash & integrity analyzer, CCTV/media timeline.
+Acceptance: documented limitations per analyzer; validated on a synthetic corpus.
+P5-S9 Forensic report generator
+
+Tasks: DOCX + PDF from selected outputs: cover, case reference, scope, sources, methodology, figures with numbering, tables, source index (filename, SHA-256, row/page, import time), separated sections for observed facts / interpretation / assumptions / limitations, reviewer comments, sign-off placeholders, EN/HI/MR templates; analyzer version + configuration recorded for reproducibility.
+Acceptance: a report can be regenerated from the saved dataset + configuration with identical content.
+Caution library (shown in UI and reports): high call frequency, common cell site, IP match, IMEI/IMSI association, timestamp overlap, anomaly flag; each carries the blueprint's required caution text.
+
+Gate P5: all CDR/IPDR acceptance tests from blueprint section 37.1 pass; independent manual calculation match; legal/privacy guardrails reviewed.
+
+Phase 6: Language, workflow, governance, RBAC, optional intelligence
+P6-S1 Speech & language workspace
+
+TTS for Hindi/Marathi/English with play/pause/speed/paragraph navigation; voice typing where supported; transliteration input; language pack manager (installed / offline-ready / download-required); device/language capability matrix documented.
+P6-S2 Audio notes & transcription
+
+Record notes with subject/date/case ref; original audio preserved + hashed; transcript is an editable draft; offline transcription only where a validated model is installed.
+P6-S3 Accessibility pass
+
+Dynamic font scaling, high contrast, TalkBack labels on every action, large targets, one-handed shortcuts, reduced motion, low-end performance mode; Hindi/Marathi UI language packs independent of document language.
+P6-S4 Workflow & tasks
+
+Task queue (draft/review/signature/dispatch/follow-up), due dates, priority, repeat, local reminders, linked records, overdue dashboard; review/approval (draft -> reviewer -> approver -> final) with comments, return-for-correction, version compare, action log. Digital approval is not a legally valid digital signature; keep them separate in UI and copy.
+P6-S5 Governance & lifecycle
+
+Retention categories + review reminders, legal hold, secure-deletion workflow (explain flash-storage and backup limits), export manifests, encrypted full/incremental backup with restore drills and recovery-key procedure, data portability.
+P6-S6 Device-to-device transfer
+
+Encrypted package + manifest (files, sizes, hashes, sender/receiver IDs, time); receiver verifies integrity before import; conflicts and duplicates go to review; state that this is not an official evidence-transfer procedure.
+P6-S7 Backend, login, RBAC & admin console (separate repo, D7)
+
+Hierarchy: L0 Platform Super Admin, L1 Department/Commissionerate Admin, L2 Delegated Senior Officer, L3 Station/Unit Admin, L4 Officer, L5 Auditor.
+Scope-based permissions (department, commissionerate, station, unit, case); granular actions (view, create, edit, export, share, delete-request, approve, manage-users, run-analyzer); delegation ceiling; designation alone grants nothing; invitation by verified identifier; revoke/suspend/expiry/periodic review; MFA and session policies; no shared logins; sensitive modules (CDR/IPDR, OSINT, evidence export) need separate permission + case/purpose linkage; Super Admin does not get case-content access (R11).
+Acceptance: a senior officer cannot grant above their own level or outside scope; every grant/revoke is audited with who/when/scope.
+P6-S8 Sync engine (optional)
+
+Versioned records, retry queue, visible sync status, explicit conflict review, no silent overwrite.
+P6-S9 AI assistant (optional, isolated)
+
+Grammar/format suggestions side by side with the original, source-linked summaries, translation drafts, field-extraction suggestions, local natural-language search over authorised scope. AI drafts are visibly labelled and need approval. No automatic FIR, legal conclusion, suspect assessment or guilt determination. Cloud only on explicit user authorisation and department policy.
+P6-S10 OSINT workspace (optional, isolated)
+
+Blocked until provider name, docs/OpenAPI, auth method, endpoints, rate limits and sample responses are available. Key lives in a backend secret manager behind an authenticated proxy (per-user auth, role + case scope, quotas, audit, minimal query logging). Provider responses are untrusted: sanitise before display/report. Every finding shows source, retrieval time and verification status; analyst review before attaching to a case report. Never put the API key in the APK, PDF, chat or repo.
+Gate P6: department security review, independent penetration test, backup/restore drill, policy approval.
+
+8. Cross-cutting requirements
+8.1 Offline readiness
+Essential flows must run in airplane mode: scan, OCR, edit, templates, export, search, camera, registers, case vault.
+Language resources, fonts, templates must be local. Show a language-pack status screen.
+On network failure, no unsaved work is lost; a retry queue with visible status.
+8.2 Error handling & recovery
+Autosave every N seconds plus on pause; crash recovery restores the last working copy.
+Every error message says what happened and what to do next (retry, choose another file, free space).
+Large-file guards (memory, storage-low checks before export).
+8.3 Performance budgets (verify on a low-RAM device)
+Cold start < 3 s on a mid-range device; scan page processing < 2 s/page; OCR progress shown; no OOM on 50-page scans; 500-row batch generation; search < 300 ms on 10k docs.
+8.4 UX rules (blueprint section 45)
+Home shows 5 to 7 primary actions; role-filtered modules; guided steps with progress, Back and Cancel; 3-tap workflows for: editable scan, official letter, incident photo, open WhatsApp file, CDR review; optional first-use walkthrough; sensible defaults with advanced settings separated.
+8.5 Copy & disclaimers (consistent wording)
+Hash: "supports file integrity; does not by itself prove chain of custody, authenticity or admissibility."
+GPS: "approximate unless independently validated."
+Cell-site: "shows coverage association, not exact handset location."
+IP: "does not by itself identify an individual."
+AI/quality checker: "assistive; does not certify legal correctness."
+9. Test strategy
+Level	What	Tooling
+Unit	hashing, validators (MIME/magic/size/ZIP), Kruti Dev, OOXML writer, template fill, normalization, CDR/IPDR calculations, audit chain, FSM for lock	JUnit, Robolectric
+Integration	Room migrations, import pipeline end to end, export round trips	Instrumented tests
+UI	lock flow, scan flow, correction screen, import review	Compose UI tests
+Device manual	camera, GPS modes, share from WhatsApp/Gmail/Telegram/Files, airplane mode, low-RAM	Physical devices
+Fidelity	DOCX corpus, OCR corpus (Hindi/Marathi/English), Kruti Dev pairs	fixtures/
+Security	malformed/oversized files, zip bombs, path traversal, tamper tests, lock bypass attempts, dependency scan	Manual + scanners
+Accessibility	TalkBack, large text, high contrast	Manual + Accessibility Scanner
+Fixtures (synthetic only): 20 scans (clean, skewed, low light, mixed language), 15 DOCX, 10 PDFs (text, scanned, password-protected, JS-containing), malformed samples, a zip-bomb test file, CDR/IPDR CSV sets with known totals, tower reference file, EXIF sample images with and without GPS.
+
+Device matrix (D6): at least one low-end (3 GB RAM), one mid-range, one recent Android version, one tablet.
+
+10. Risk register
+Risk	Impact	Mitigation	Owner
+OCR errors on Devanagari / handwriting	Wrong official text	Correction UI, confidence highlighting, review, corpus-based measurement; handwriting experimental	OCR
+DOCX fidelity	Broken layout, data loss	Spike, corpus, warn on unsupported, preserve unknown XML, fallback to Word/WPS	Docs
+Kruti Dev conversion errors	Corrupt official text	Dedicated engine, regression corpus, preview before apply	Language
+Android Open-With limits	Users expect auto-takeover	Honest UX copy; document OS behaviour by version	Share
+Offline speech gaps	Feature unavailable	Device/language matrix, downloadable packs, clear status	Speech
+Sync conflicts	Data loss	Versioning, explicit review	Sync
+Sensitive data exposure	Severe	Threat model, encryption, pen test, FLAG_SECURE, export warnings	Security
+Misuse of forensic tools	Legal/ethical harm	Purpose linkage, scoped roles, audit, masking, no covert tracking, caution library	Forensics
+Wrong inference from CDR/IPDR/cell data	Miscarriage	Caution library, limitation flags, source drill-down, human review	Forensics
+Mock/forged GPS or clock	Unreliable evidence	Mock flag, clock flag, record source; never claim authenticity	Camera
+Licence issues (SDKs, PDF libs)	Legal/commercial	Licence review per dependency before adoption	Lead
+Scope creep	Delay	Slice discipline, later.md	Lead
+Missing official templates	Inaccurate formats	Placeholders; pilot users approve real samples	Product
+Legal/regulatory compliance (Indian privacy law, evidence procedure)	Deployment blocked	Department review, counsel review before production	Lead
+11. Open items needing human input
+Official sample formats for templates (pilot users).
+Target devices, minimum Android version, and distribution model (D4, D6).
+DOCX editor decision after the spike (D1).
+OSINT provider documentation (not the key) (P6-S10).
+Department policy on cloud, backup and retention.
+Legal/privacy review for forensic modules and location data.
+Backend hosting and who operates it (D7).
+12. Definition of Done (every slice)
+ Acceptance criteria met on a physical device.
+ ./gradlew assembleDebug and ./gradlew testDebugUnitTest pass.
+ New logic has unit tests; risky logic has negative tests.
+ No rule R1 to R12 violated.
+ Audit events emitted for sensitive actions.
+ Works in airplane mode (unless the slice is explicitly online-optional).
+ Hindi/Marathi/English text verified where text is involved.
+ Accessibility labels and touch targets checked.
+ No secrets, real data or PII added.
+ Docs updated (decisions.md, spike notes, later.md).
+ Committed as Pn-Sm: description.
+13. Release checklist
+ R8/proguard enabled; release build tested (not just debug).
+ Signed release; keystore stored securely outside the repo; reproducible release record where feasible.
+ Dependency scan and licence report.
+ Penetration test / mobile app security assessment before sensitive deployment.
+ Backup/restore drill passed on a test device.
+ Airplane-mode regression run.
+ Low-end device performance run.
+ Accessibility run (TalkBack, large text, high contrast).
+ Department security and policy approval recorded.
+ Privacy notice and in-app disclaimers reviewed.
+ Rollback and support plan.
+14. Appendix A: Time-boxed cut line (if a hard deadline forces a short demo)
+This is not the production plan. It is the smallest honest demo slice, in order:
+
+P0-S1/S2 (skeleton, theme, fonts)
+P1-S1, P1-S2, P1-S4, P1-S5 (lock, encrypted store, hashing, audit), with a minimal DB from P1-S3
+P2-S1, P2-S3, P2-S4 (scan, OCR, correction)
+P3-S2 (DOCX generation) + basic PDF export from P3-S5
+P3-S6 (3 to 4 templates)
+P2-S5 (open-with, simple routing, validation)
+P4-S1, P4-S3 (camera with GPS + gallery, simple)
+Simple case list + local search
+Everything else is shown as roadmap or mock screens, and demo copy must say so. Do not demo unfinished features as working.
+
+15. Appendix B: Prompt template for the build agent
+Read AGENTS.md and docs/implementation_plan.md.
+Implement slice <ID> only. Follow its Tasks and Acceptance criteria and the
+rules R1-R12. Look up current library versions; do not guess.
+When done: run ./gradlew assembleDebug and ./gradlew testDebugUnitTest, fix
+failures, summarise what changed, list how I should test it on my device, and
+commit as "<ID>: description". Do not touch unrelated modules. Put any new
+ideas in docs/later.md.

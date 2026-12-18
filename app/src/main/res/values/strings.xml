@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">Police Vault</string>
+    <string name="workspace_tagline">Offline Documentation, Evidence &amp; Forensic Workspace</string>
+    <string name="owner_org">Codelancer Cyber Security &amp; Forensics Pvt. Ltd.</string>
+    <string name="disclaimer_hash">Supports file integrity only; does not by itself prove chain of custody, authenticity, or admissibility.</string>
+    <string name="disclaimer_gps">Coordinates are approximate unless independently validated.</string>
+    <string name="disclaimer_cell">Cell-site shows coverage association only, not exact handset location.</string>
+    <string name="disclaimer_ip">An IP address does not by itself identify an individual.</string>
+    <string name="disclaimer_assistive">Assistive output only; does not certify legal correctness or replace human review.</string>
+    <string name="disclaimer_non_gov">Independent private workspace software; not affiliated with any government portal.</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_documents">Documents</string>
+    <string name="nav_scan">Scan</string>
+    <string name="nav_templates">Templates</string>
+    <string name="nav_more">More</string>
+</resources>
