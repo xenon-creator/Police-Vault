@@ -1,0 +1,93 @@
+@import "tailwindcss";
+
+:root {
+  --pv-bg: #000000;
+  --pv-surface: #1c1c1e;
+  --pv-surface-variant: #2c2c2e;
+  --pv-fill: rgba(118, 118, 128, 0.24);
+  --pv-glass: rgba(24, 24, 27, 0.82);
+  --pv-border: rgba(84, 84, 88, 0.55);
+  --pv-primary: #d4af63;
+  --pv-primary-dark: #a68542;
+  --pv-primary-container: rgba(212, 175, 99, 0.16);
+  --pv-text: #f5f5f7;
+  --pv-text-secondary: #d1d1d6;
+  --pv-text-muted: #8e8e93;
+  --pv-amber: #ff9f0a;
+  --pv-crimson: #ff453a;
+  --pv-emerald: #30d158;
+  --pv-blue: #0a84ff;
+}
+
+.high-contrast {
+  --pv-bg: #000000;
+  --pv-surface: #121214;
+  --pv-surface-variant: #222226;
+  --pv-fill: rgba(142, 142, 147, 0.34);
+  --pv-glass: rgba(10, 10, 12, 0.94);
+  --pv-border: #8e8e93;
+  --pv-primary: #ffd67a;
+  --pv-primary-dark: #e6b84c;
+  --pv-primary-container: rgba(255, 214, 122, 0.22);
+  --pv-text: #ffffff;
+  --pv-text-secondary: #f2f2f7;
+  --pv-text-muted: #c7c7cc;
+  --pv-amber: #ffb340;
+  --pv-crimson: #ff6961;
+  --pv-emerald: #32d74b;
+  --pv-blue: #409cff;
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+  color-scheme: dark;
+}
+
+body {
+  background-color: var(--pv-bg);
+  color: var(--pv-text);
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, sans-serif;
+  margin: 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-devanagari {
+  font-family: 'Noto Sans Devanagari', -apple-system, 'Plus Jakarta Sans', sans-serif;
+}
+
+.font-mono-tabular {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.ios-press {
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), opacity 150ms ease;
+}
+
+.ios-press:active {
+  transform: scale(0.975);
+}
+
+@keyframes iosSheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ios-sheet-enter {
+  animation: iosSheetSlideUp 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.reduced-motion * {
+  transition-duration: 0.01ms !important;
+  animation-duration: 0.01ms !important;
+}
