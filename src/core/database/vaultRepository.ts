@@ -1197,8 +1197,10 @@ export async function createEncryptedBackupArchive(
     manifest.push(`${b.path}|${sha}|${b.encryptedBytes.byteLength}`);
     zip.file(`files/${b.path}`, b.encryptedBytes);
   }
-  zip.file('vault_db.json', JSON.stringify(state));
-  manifest.push(`vault_db.json|${await sha256Text(JSON.stringify(state))}|${JSON.stringify(state).length}`);
+  const dbJson = JSON.stringify(state);
+  const dbBytes = new TextEncoder().encode(dbJson);
+  zip.file('vault_db.json', dbBytes);
+  manifest.push(`vault_db.json|${await sha256Bytes(dbBytes)}|${dbBytes.byteLength}`);
   zip.file('manifest.txt', manifest.join('\n'));
 
   const plainZip = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
@@ -1214,6 +1216,41 @@ export async function createEncryptedBackupArchive(
   return { state: next, archiveBytes: encryptedArchive, fileCount: manifest.length };
 }
 
+async function verifyArchiveManifest(zip: JSZip): Promise<number> {
+  const manifestFile = zip.file('manifest.txt');
+  if (!manifestFile) throw new Error('Manifest missing inside backup archive.');
+  const manifestText = await manifestFile.async('string');
+  const lines = manifestText
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length === 0) throw new Error('Backup manifest is empty.');
+  const seen = new Set<string>();
+  for (const line of lines) {
+    const match = line.match(/^(.*)\|([0-9a-fA-F]{64})\|(\d+)$/);
+    if (!match) throw new Error(`Malformed manifest entry: ${line.slice(0, 60)}`);
+    const [, entryPath, expectedSha, sizeText] = match;
+    const entry = zip.file(entryPath) ?? zip.file(`files/${entryPath}`);
+    if (!entry || entry.dir) throw new Error(`Manifest entry missing from archive: ${entryPath}`);
+    const bytes = await entry.async('uint8array');
+    const actualSha = await sha256Bytes(bytes);
+    if (actualSha !== expectedSha.toLowerCase()) {
+      throw new Error(`Manifest hash mismatch for ${entryPath}.`);
+    }
+    const declaredSize = Number(sizeText);
+    const legacyCharLength =
+      entryPath === 'vault_db.json' ? new TextDecoder().decode(bytes).length : -1;
+    if (bytes.byteLength !== declaredSize && legacyCharLength !== declaredSize) {
+      throw new Error(`Manifest size mismatch for ${entryPath}.`);
+    }
+    seen.add(entryPath);
+  }
+  if (!seen.has('vault_db.json') || !zip.file('vault_db.json')) {
+    throw new Error('Backup manifest does not include vault_db.json.');
+  }
+  return seen.size;
+}
+
 export async function verifyBackupRestoreDrill(
   state: VaultDatabaseState,
   archiveBytes: Uint8Array,
@@ -1222,10 +1259,8 @@ export async function verifyBackupRestoreDrill(
   try {
     const plainZip = await decryptVaultBytes(archiveBytes);
     const zip = await JSZip.loadAsync(plainZip);
-    const entries = Object.keys(zip.files);
-    const hasManifest = entries.includes('manifest.txt');
-    if (!hasManifest) throw new Error('Manifest missing inside backup archive.');
-    const msg = `Restore drill passed: AES-GCM decryption and ZIP manifest verified (${entries.length} entries).`;
+    const verifiedEntries = await verifyArchiveManifest(zip);
+    const msg = `Restore drill passed: AES-GCM decryption and ${verifiedEntries} manifest hash(es) verified.`;
     const next = await appendAudit(state, actor, 'BACKUP', 'restore_drill', msg, 'SUCCESS');
     persistDatabaseState(next);
     return { state: next, message: msg, ok: true };
@@ -1250,6 +1285,7 @@ export async function importEncryptedBackupArchive(
     if (!dbEntry || !manifestEntry) {
       throw new Error('Archive missing vault_db.json or manifest.txt');
     }
+    await verifyArchiveManifest(zip);
     const importedDb = JSON.parse(await dbEntry.async('string')) as Partial<VaultDatabaseState>;
     let blobsRestored = 0;
     for (const [entryPath, fileObj] of Object.entries(zip.files)) {
@@ -1277,10 +1313,16 @@ export async function importEncryptedBackupArchive(
       evidenceCaptures: mergeById(state.evidenceCaptures, importedDb.evidenceCaptures, (c) => c.captureId),
       ocrResults: mergeById(state.ocrResults, importedDb.ocrResults, (o) => o.ocrId),
       templates: mergeById(state.templates, importedDb.templates, (t) => t.templateId),
+      registers: mergeById(state.registers, importedDb.registers, (r) => r.registerId),
       registerRows: mergeById(state.registerRows, importedDb.registerRows, (r) => r.rowId),
       workflowTasks: mergeById(state.workflowTasks, importedDb.workflowTasks, (w) => w.taskId),
       audioNotes: mergeById(state.audioNotes, importedDb.audioNotes, (a) => a.noteId),
       osintResearch: mergeById(state.osintResearch ?? [], importedDb.osintResearch, (r) => r.researchId),
+      importRecords: mergeById(state.importRecords, importedDb.importRecords, (r) => r.importId),
+      forensicDatasets: mergeById(state.forensicDatasets, importedDb.forensicDatasets, (d) => d.datasetId),
+      forensicRecords: mergeById(state.forensicRecords, importedDb.forensicRecords, (r) => r.recordId),
+      rbacUsers: mergeById(state.rbacUsers, importedDb.rbacUsers, (u) => u.userId),
+      rbacPolicy: importedDb.rbacPolicy ?? state.rbacPolicy,
     };
     const msg = `Device-to-device .pvault merge complete: restored ${blobsRestored} encrypted blob(s); duplicates preserved safely.`;
     next = await appendAudit(next, actor, 'BACKUP_IMPORT', 'pvault_transfer', msg, 'SUCCESS');

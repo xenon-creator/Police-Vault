@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { isValidIpv6 } from './forensicEngine';
 
 export interface FileMetadataInspection {
   fileName: string;
@@ -325,7 +326,7 @@ export function analyzeUrlDomainIp(rawInput: string): UrlDomainIpAnalysis {
     };
   }
 
-  if (input.includes(':') && /^[0-9a-fA-F:]+$/.test(input)) {
+  if (isValidIpv6(input)) {
     return {
       input,
       kind: 'IPV6',

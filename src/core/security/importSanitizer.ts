@@ -211,7 +211,13 @@ export async function inspectIncomingFile(
       rejectionReason: `OOXML archive does not match extension .${ext}.`,
     };
   }
-  if ((kind === 'JPEG' || kind === 'PNG' || kind === 'WEBP') && ext && !['jpg', 'jpeg', 'png', 'webp'].includes(ext)) {
+  const imageExtensions: Partial<Record<DetectedFileKind, string[]>> = {
+    JPEG: ['jpg', 'jpeg'],
+    PNG: ['png'],
+    WEBP: ['webp'],
+  };
+  const allowedImageExts = imageExtensions[kind];
+  if (allowedImageExts && ext && !allowedImageExts.includes(ext)) {
     return {
       accepted: false,
       detectedKind: 'UNKNOWN',

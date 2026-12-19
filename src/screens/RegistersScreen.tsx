@@ -124,7 +124,8 @@ export const RegistersScreen: React.FC = () => {
       postStatus('Export disabled by role or department policy.');
       return;
     }
-    const header = ['Serial No', ...columns, 'Edited At UTC'].join(',');
+    const csvCell = (value: string) => `"${value.replace(/"/g, '""')}"`;
+    const header = ['Serial No', ...columns, 'Edited At UTC'].map(csvCell).join(',');
     const body = rows.map((r) => {
       let parsed: Record<string, string> = {};
       try {
@@ -134,8 +135,8 @@ export const RegistersScreen: React.FC = () => {
       }
       const cells = [
         String(r.serialNo),
-        ...columns.map((c) => `"${(parsed[c] ?? '').replace(/"/g, '""')}"`),
-        `"${formatUtcDisplay(r.editedAt)}"`,
+        ...columns.map((c) => csvCell(parsed[c] ?? '')),
+        csvCell(formatUtcDisplay(r.editedAt)),
       ];
       return cells.join(',');
     });

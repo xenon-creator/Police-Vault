@@ -246,12 +246,27 @@ export function isValidPhone(raw: string): boolean {
   return digitsOnly.length >= 7 && digitsOnly.length <= 15;
 }
 
+export function isValidIpv6(raw: string): boolean {
+  const s = raw.trim();
+  if (!s || !s.includes(':') || !/^[0-9a-fA-F:]+$/.test(s)) return false;
+  const firstDouble = s.indexOf('::');
+  if (firstDouble >= 0 && firstDouble !== s.lastIndexOf('::')) return false;
+  const parts = s.split(':');
+  if (firstDouble >= 0) {
+    if (s.startsWith(':') && !s.startsWith('::')) return false;
+    if (s.endsWith(':') && !s.endsWith('::')) return false;
+    const groups = parts.filter((p) => p.length > 0);
+    return groups.length <= 7 && groups.every((g) => g.length <= 4);
+  }
+  if (parts.length !== 8) return false;
+  return parts.every((g) => g.length >= 1 && g.length <= 4);
+}
+
 export function isValidIp(raw: string): boolean {
   const s = raw.trim();
   if (!s) return false;
   const v4 = /^((25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(25[0-5]|2[0-4]\d|[01]?\d\d?)$/;
-  const v6 = s.includes(':') && /^[0-9a-fA-F:]+$/.test(s);
-  return v4.test(s) || v6;
+  return v4.test(s) || isValidIpv6(s);
 }
 
 export function parseCdrCsv(

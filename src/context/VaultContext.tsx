@@ -427,8 +427,14 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setSettings(nextSettings);
         setIsUnlocked(true);
         setLockError(null);
+        const baseDb = dbRef.current;
+        const syncedUsers = (baseDb.rbacUsers ?? []).map((u) =>
+          u.userId === 'usr_primary_officer'
+            ? { ...u, name: nextSettings.officerDisplayName, station: nextSettings.officerStation }
+            : u,
+        );
         const nextDb = await appendAudit(
-          dbRef.current,
+          { ...baseDb, rbacUsers: syncedUsers },
           nextSettings.officerDisplayName,
           'LOGIN',
           'vault_lock',

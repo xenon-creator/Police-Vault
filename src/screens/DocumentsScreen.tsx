@@ -44,6 +44,7 @@ import { docxModelToPlainText, readDocxBytes } from '../engines/docxEngine';
 import {
   buildEditorTableHtml,
   editorElementToPlainText,
+  escapeHtml,
   plainTextToEditorHtml,
 } from '../engines/richDocEngine';
 import { extractPdfText, renderPdfToImages } from '../engines/pdfRenderEngine';
@@ -269,10 +270,14 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
 
   const editorRef = useRef<HTMLDivElement | null>(null);
   const lastHtmlRef = useRef<string>('');
+  const savedSelectionRef = useRef<Range | null>(null);
 
   const [showFindReplace, setShowFindReplace] = useState(false);
   const [findQuery, setFindQuery] = useState('');
   const [replaceWith, setReplaceWith] = useState('');
+  const [showTableModal, setShowTableModal] = useState(false);
+  const [tableRows, setTableRows] = useState(3);
+  const [tableCols, setTableCols] = useState(3);
 
   const [showKruti, setShowKruti] = useState(false);
   const [krutiDirection, setKrutiDirection] = useState<'U2K' | 'K2U'>('U2K');
@@ -306,12 +311,14 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
     void (async () => {
       let loaded = '';
       let loadedRich: string | null = null;
-      const latestRich = versions.find((v) => v.richHtml);
+      // Redacted export entries are derivatives only and must not replace the editable text.
+      const editableVersions = versions.filter((v) => v.action !== 'REDACTED_RASTER_PDF');
+      const latestRich = editableVersions.find((v) => v.richHtml);
       if (latestRich?.richHtml) {
         loadedRich = latestRich.richHtml;
         loaded = latestRich.textSnapshot || '';
       } else {
-        const latestDocx = versions.find((v) => v.filePath.includes('.docx'));
+        const latestDocx = editableVersions.find((v) => v.filePath.includes('.docx'));
         if (latestDocx) {
           try {
             const bytes = await readVaultBlobBytes(latestDocx.filePath);
@@ -326,7 +333,7 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
         loaded = ocrResults.map((o) => o.correctedText || o.rawText).join('\n\n---PAGE_BREAK---\n\n');
       }
       if (!loaded && doc.type !== 'PDF' && !['JPEG', 'PNG', 'WEBP'].includes(doc.type)) {
-        loaded = versions[0]?.textSnapshot || doc.searchableText || '';
+        loaded = editableVersions[0]?.textSnapshot || doc.searchableText || '';
       }
       if (!cancelled) {
         const html = loadedRich ?? plainTextToEditorHtml(loaded);
@@ -486,6 +493,24 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
     applyEditorHtml(plainTextToEditorHtml(next), next);
   };
 
+  const prependHtmlToEditor = (prefixHtml: string) => {
+    const el = editorRef.current;
+    if (!el) return;
+    const currentHtml = el.innerHTML || lastHtmlRef.current;
+    setUndoStack((prev) => [...prev.slice(-19), currentHtml]);
+    setRedoStack([]);
+    applyEditorHtml(`${prefixHtml}${currentHtml}`);
+  };
+
+  const appendHtmlToEditor = (suffixHtml: string) => {
+    const el = editorRef.current;
+    if (!el) return;
+    const currentHtml = el.innerHTML || lastHtmlRef.current;
+    setUndoStack((prev) => [...prev.slice(-19), currentHtml]);
+    setRedoStack([]);
+    applyEditorHtml(`${currentHtml}${suffixHtml}`);
+  };
+
   const handleEditorInput = () => {
     const el = editorRef.current;
     if (!el) return;
@@ -511,11 +536,24 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
     handleEditorInput();
   };
 
-  const insertEditorHtml = (html: string) => {
+    const insertEditorHtml = (html: string) => {
     if (!can('EDIT')) return;
     const el = editorRef.current;
     if (!el) return;
     el.focus();
+    const saved = savedSelectionRef.current;
+    if (saved) {
+      try {
+        if (el.contains(saved.startContainer) && el.contains(saved.endContainer)) {
+          const sel = window.getSelection();
+          sel?.removeAllRanges();
+          sel?.addRange(saved);
+        }
+      } catch {
+        // Selection is stale; fall back to current caret.
+      }
+      savedSelectionRef.current = null;
+    }
     try {
       const ok = document.execCommand('insertHTML', false, html);
       if (!ok) el.innerHTML += html;
@@ -649,7 +687,7 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
     setDictating(true);
     rec.onresult = (e) => {
       const spoken = e.results?.[0]?.[0]?.transcript ?? '';
-      if (spoken) handleTextChange(bodyText ? `${bodyText}\n${spoken}` : spoken);
+      if (spoken) appendHtmlToEditor(`<div>${escapeHtml(spoken)}</div>`);
     };
     rec.onend = () => setDictating(false);
     rec.start();
@@ -657,9 +695,34 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
 
   const handleReplaceAll = () => {
     if (!findQuery) return;
+    const el = editorRef.current;
+    if (el) {
+      // Replace inside each text node so headings, styles, lists and tables stay intact.
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      const nodes: Text[] = [];
+      let node = walker.nextNode();
+      while (node) {
+        nodes.push(node as Text);
+        node = walker.nextNode();
+      }
+      let replaced = 0;
+      for (const textNode of nodes) {
+        const value = textNode.nodeValue ?? '';
+        if (!value.includes(findQuery)) continue;
+        const parts = value.split(findQuery);
+        replaced += parts.length - 1;
+        textNode.nodeValue = parts.join(replaceWith);
+      }
+      if (replaced > 0) {
+        handleEditorInput();
+        postStatus(`Replaced ${replaced} occurrence(s) of "${findQuery}".`);
+        return;
+      }
+    }
+    // Fallback for matches split across formatted nodes.
     const updated = bodyText.split(findQuery).join(replaceWith);
     handleTextChange(updated);
-    postStatus(`Replaced occurrences of "${findQuery}".`);
+    postStatus(`Replaced occurrences of "${findQuery}" (plain text).`);
   };
 
   return (
@@ -1132,9 +1195,19 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
           </button>
           <button
             type="button"
-            title="Insert 3x3 table"
+            title="Insert table"
             disabled={!can('EDIT')}
-            onClick={() => insertEditorHtml(buildEditorTableHtml(3, 3))}
+            onClick={() => {
+              const el = editorRef.current;
+              const sel = window.getSelection();
+              savedSelectionRef.current =
+                el && sel && sel.rangeCount > 0 && el.contains(sel.anchorNode) && el.contains(sel.focusNode)
+                  ? sel.getRangeAt(0).cloneRange()
+                  : null;
+              setTableRows(3);
+              setTableCols(3);
+              setShowTableModal(true);
+            }}
             className="inline-flex h-8 items-center gap-1 rounded-[8px] bg-[var(--pv-fill)] px-2 text-[11px] font-medium text-[var(--pv-text)] disabled:opacity-40"
           >
             <Table2 className="h-3.5 w-3.5" />
@@ -1194,8 +1267,9 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
             <button
               type="button"
               onClick={() =>
-                handleTextChange(
-                  `${settings.letterheadStation || settings.officerStation}\nRef: ________ | Date: ${new Date().toISOString().slice(0, 10)}\n\n${bodyText}`,
+                prependHtmlToEditor(
+                  `<div>${escapeHtml(settings.letterheadStation || settings.officerStation)}</div>` +
+                    `<div>Ref: ________ | Date: ${new Date().toISOString().slice(0, 10)}</div><div><br></div>`,
                 )
               }
               className="inline-flex min-h-[34px] items-center gap-1 rounded-[8px] bg-[var(--pv-fill)] px-2.5 text-[11px] font-medium text-[var(--pv-text)]"
@@ -1207,8 +1281,9 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
             <button
               type="button"
               onClick={() =>
-                handleTextChange(
-                  `${bodyText}\n\n${settings.letterheadSignOff || 'Authorized Signatory & Station Seal Placeholder'}\n(${settings.officerDisplayName})`,
+                appendHtmlToEditor(
+                  `<div><br></div><div>${escapeHtml(settings.letterheadSignOff || 'Authorized Signatory & Station Seal Placeholder')}</div>` +
+                    `<div>(${escapeHtml(settings.officerDisplayName)})</div>`,
                 )
               }
               className="inline-flex min-h-[34px] items-center gap-1 rounded-[8px] bg-[var(--pv-fill)] px-2.5 text-[11px] font-medium text-[var(--pv-text)]"
@@ -1218,7 +1293,7 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
 
             <button
               type="button"
-              onClick={() => handleTextChange(`${bodyText}\n• `)}
+              onClick={() => appendHtmlToEditor('<div>•&nbsp;</div>')}
               className="inline-flex min-h-[34px] items-center gap-1 rounded-[8px] bg-[var(--pv-fill)] px-2.5 text-[11px] font-medium text-[var(--pv-text)]"
             >
               <ListPlus className="h-3 w-3" />
@@ -1227,7 +1302,9 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
 
             <button
               type="button"
-              onClick={() => handleTextChange(`${bodyText}\n---PAGE_BREAK---\n`)}
+              onClick={() =>
+                insertEditorHtml('<hr class="pv-page-break" data-pv-page-break="true"><div><br></div>')
+              }
               className="inline-flex min-h-[34px] items-center gap-1 rounded-[8px] bg-[var(--pv-fill)] px-2.5 text-[11px] font-medium text-[var(--pv-text)]"
             >
               <span>Page Break</span>
@@ -1336,6 +1413,69 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
           ))}
         </IosGroupedSection>
       </section>
+
+      {/* Insert Table Modal */}
+      <ModalDialog
+        open={showTableModal}
+        onClose={() => setShowTableModal(false)}
+        title="Insert Table"
+        subtitle="Choose the number of rows and columns"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setShowTableModal(false)}
+              className="min-h-[42px] rounded-[12px] bg-[var(--pv-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-text)]"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const rows = Math.max(1, Math.min(20, Math.floor(Number(tableRows) || 0)));
+                const cols = Math.max(1, Math.min(10, Math.floor(Number(tableCols) || 0)));
+                setShowTableModal(false);
+                insertEditorHtml(buildEditorTableHtml(rows, cols));
+              }}
+              className="min-h-[42px] rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+            >
+              Insert Table
+            </button>
+          </>
+        }
+      >
+        <div className="grid grid-cols-2 gap-3 text-xs">
+          <label className="block text-[11px] text-[var(--pv-text-muted)]">
+            Rows (1–20)
+            <input
+              type="number"
+              min={1}
+              max={20}
+              step={1}
+              value={tableRows}
+              onChange={(e) => setTableRows(Number(e.target.value))}
+              aria-label="Number of table rows"
+              className="mt-1 min-h-[40px] w-full rounded-[10px] border border-[var(--pv-border)] bg-[var(--pv-bg)] px-3 text-xs text-[var(--pv-text)]"
+            />
+          </label>
+          <label className="block text-[11px] text-[var(--pv-text-muted)]">
+            Columns (1–10)
+            <input
+              type="number"
+              min={1}
+              max={10}
+              step={1}
+              value={tableCols}
+              onChange={(e) => setTableCols(Number(e.target.value))}
+              aria-label="Number of table columns"
+              className="mt-1 min-h-[40px] w-full rounded-[10px] border border-[var(--pv-border)] bg-[var(--pv-bg)] px-3 text-xs text-[var(--pv-text)]"
+            />
+          </label>
+        </div>
+        <p className="mt-3 text-[11px] text-[var(--pv-text-muted)]">
+          The first row is a header row. Values outside the allowed range are adjusted automatically.
+        </p>
+      </ModalDialog>
 
       {/* QR Verification Modal */}
       <ModalDialog

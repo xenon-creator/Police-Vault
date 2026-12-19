@@ -97,14 +97,15 @@ function styleFromElement(el: Element, inherited: StyleInherit): StyleInherit {
     }
   }
 
-  const style = (el.getAttribute('style') ?? '').toLowerCase();
-  if (style) {
-    const decls = style.split(';').map((d) => d.trim()).filter(Boolean);
+  const styleRaw = el.getAttribute('style') ?? '';
+  if (styleRaw) {
+    const decls = styleRaw.split(';').map((d) => d.trim()).filter(Boolean);
     for (const d of decls) {
       const idx = d.indexOf(':');
       if (idx < 0) continue;
-      const prop = d.slice(0, idx).trim();
-      const val = d.slice(idx + 1).trim();
+      const prop = d.slice(0, idx).trim().toLowerCase();
+      const rawVal = d.slice(idx + 1).trim();
+      const val = rawVal.toLowerCase();
       if (prop === 'color') {
         const hex = normalizeHex(val);
         if (hex) next.color = hex;
@@ -120,7 +121,7 @@ function styleFromElement(el: Element, inherited: StyleInherit): StyleInherit {
         if (val.includes('underline')) next.underline = true;
         else if (val.includes('none')) next.underline = false;
       } else if (prop === 'font-family') {
-        next.fontFamily = val.split(',')[0].replace(/['"]/g, '').trim() || undefined;
+        next.fontFamily = rawVal.split(',')[0].replace(/['"]/g, '').trim() || undefined;
       } else if (prop === 'font-size') {
         const pt = parseFontSizePt(val);
         if (pt) next.fontSizePt = pt;
@@ -377,7 +378,7 @@ export function plainTextToEditorHtml(text: string): string {
   let listOpen: 'UL' | 'OL' | null = null;
   const closeList = () => {
     if (listOpen) {
-      out.push(`</${listOpen}>`);
+      out.push(`</${listOpen.toLowerCase()}>`);
       listOpen = null;
     }
   };

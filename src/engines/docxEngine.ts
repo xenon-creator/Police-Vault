@@ -445,7 +445,7 @@ export async function readDocxBytes(bytes: Uint8Array, fallbackTitle = 'Document
       if (hasDrawing) {
         warnings.push('Drawing/shape element detected; open in external Word/WPS to edit vector shapes.');
       }
-      if (!text && hasPageBreak) {
+      if (!text.trim() && hasPageBreak) {
         const p: DocxParagraph = { text: '---PAGE_BREAK---' };
         paragraphs.push(p);
         blocks.push({ kind: 'paragraph', paragraph: p });
