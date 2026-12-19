@@ -41,6 +41,7 @@
 html {
   -webkit-tap-highlight-color: transparent;
   color-scheme: dark;
+  overscroll-behavior: none;
 }
 
 body {
@@ -49,6 +50,8 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, sans-serif;
   margin: 0;
   -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+  touch-action: manipulation;
 }
 
 .font-devanagari {

@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { VaultProvider, useVault } from './context/VaultContext';
 import { AppShell } from './components/AppShell';
 import { ToastBanner } from './components/VaultUi';
+import { ExportCenter } from './components/ExportCenter';
 import { LockScreen } from './screens/LockScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { DocumentEditorScreen, DocumentsScreen } from './screens/DocumentsScreen';
@@ -17,8 +19,47 @@ import { PdfUtilitiesScreen } from './screens/PdfUtilitiesScreen';
 import { RbacAdminScreen } from './screens/RbacAdminScreen';
 import { OsintWorkspaceScreen } from './screens/OsintWorkspaceScreen';
 
+const ROOT_TABS = ['home', 'documents', 'scan', 'templates', 'more'];
+
 const VaultRouter: React.FC = () => {
-  const { isUnlocked, route, statusMessage, clearStatus } = useVault();
+  const { isUnlocked, route, statusMessage, clearStatus, goBack } = useVault();
+
+  const navStateRef = useRef({ isUnlocked, routeName: route.name, goBack });
+  navStateRef.current = { isUnlocked, routeName: route.name, goBack };
+
+  // Android hardware / gesture Back button: close a dialog, go back one screen, or exit the app.
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let disposed = false;
+    let removeListener: (() => void) | undefined;
+    void import('@capacitor/app').then(async ({ App: NativeApp }) => {
+      const handle = await NativeApp.addListener('backButton', () => {
+        const state = navStateRef.current;
+        if (!state.isUnlocked) {
+          void NativeApp.exitApp();
+          return;
+        }
+        if (document.querySelector('[role="dialog"]')) {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          return;
+        }
+        if (ROOT_TABS.includes(state.routeName)) {
+          void NativeApp.exitApp();
+          return;
+        }
+        state.goBack();
+      });
+      if (disposed) {
+        void handle.remove();
+      } else {
+        removeListener = () => void handle.remove();
+      }
+    });
+    return () => {
+      disposed = true;
+      removeListener?.();
+    };
+  }, []);
 
   if (!isUnlocked) {
     return (
@@ -84,6 +125,7 @@ const VaultRouter: React.FC = () => {
   return (
     <>
       <AppShell>{screen}</AppShell>
+      <ExportCenter />
       <ToastBanner message={statusMessage} onDismiss={clearStatus} />
     </>
   );

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useVault } from '../context/VaultContext';
 import { OCR_LANGUAGE_OPTIONS, type OcrLanguageMode } from '../engines/ocrAndSpeechEngine';
+import { describeMediaAccessError, getUserMediaWithTimeout } from '../core/device/permissions';
 import {
   DisclaimerBanner,
   EmptyVaultState,
@@ -59,40 +60,45 @@ export const ScannerScreen: React.FC = () => {
   const selectedPage =
     scanPages.find((p) => p.pageId === selectedId) ?? scanPages[0] ?? null;
 
-  useEffect(() => {
-    if (!cameraOpen) {
-      streamRef.current?.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
+  const stopCameraStream = () => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+  };
+
+  const closeCamera = () => {
+    stopCameraStream();
+    setCameraOpen(false);
+    setCameraError(null);
+  };
+
+  const openCamera = async () => {
+    // Call getUserMedia directly from the click handler so the browser shows its permission prompt.
+    setCameraError(null);
+    setCameraOpen(true);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError(describeMediaAccessError(new Error('Camera API unavailable'), 'camera'));
       return;
     }
-    let active = true;
-    setCameraError(null);
-    void (async () => {
-      try {
-        if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error('Browser camera API unavailable in this environment.');
-        }
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment' },
-        });
-        if (!active) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-        }
-      } catch (err) {
-        setCameraError(err instanceof Error ? err.message : 'Camera permission denied.');
-      }
-    })();
+    try {
+      stopCameraStream();
+      const stream = await getUserMediaWithTimeout(
+        { video: { facingMode: { ideal: 'environment' } } },
+        'camera',
+      );
+      streamRef.current = stream;
+      if (videoRef.current) videoRef.current.srcObject = stream;
+    } catch (err) {
+      setCameraError(describeMediaAccessError(err, 'camera'));
+    }
+  };
+
+  useEffect(() => {
     return () => {
-      active = false;
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     };
-  }, [cameraOpen]);
+  }, []);
 
   const snapFromWebcam = () => {
     const video = videoRef.current;
@@ -102,7 +108,7 @@ export const ScannerScreen: React.FC = () => {
     canvas.height = video.videoHeight;
     canvas.getContext('2d')?.drawImage(video, 0, 0);
     addScanDataUrl(canvas.toDataURL('image/jpeg', 0.92));
-    setCameraOpen(false);
+    closeCamera();
   };
 
   const handleSave = async () => {
@@ -131,7 +137,7 @@ export const ScannerScreen: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setCameraOpen((o) => !o)}
+            onClick={() => (cameraOpen ? closeCamera() : void openCamera())}
             className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[#090B0F]"
           >
             <Camera className="h-4 w-4" />
@@ -187,21 +193,33 @@ export const ScannerScreen: React.FC = () => {
             <span className="text-xs font-semibold text-[var(--pv-text)]">Camera Viewfinder</span>
             <button
               type="button"
-              onClick={() => setCameraOpen(false)}
+              onClick={closeCamera}
               className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--pv-fill)] text-[var(--pv-text-muted)]"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
           {cameraError ? (
-            <DisclaimerBanner
-              tone="warning"
-              text={`${cameraError} Use "Add Photos / PDF" or "Sample Page" instead.`}
-            />
+            <div className="space-y-2">
+              <DisclaimerBanner
+                tone="warning"
+                text={`${cameraError} You can also use "Add Photos / PDF" or "Sample Page" instead.`}
+              />
+              <button
+                type="button"
+                onClick={() => void openCamera()}
+                className="ios-press min-h-[46px] w-full rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+              >
+                Allow Camera Access / Retry
+              </button>
+            </div>
           ) : (
             <div className="space-y-3">
               <video
-                ref={videoRef}
+                ref={(el) => {
+                  videoRef.current = el;
+                  if (el && streamRef.current) el.srcObject = streamRef.current;
+                }}
                 autoPlay
                 playsInline
                 muted

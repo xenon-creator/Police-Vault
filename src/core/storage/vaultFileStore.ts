@@ -1,5 +1,7 @@
 import type { VaultStorageStats } from '../types';
 import { decryptVaultBytes, encryptVaultBytes, sha256Bytes } from '../security/crypto';
+import { NATIVE_DOWNLOAD_FOLDER_LABEL, isNativeApp, saveBytesOnDevice } from './nativeExport';
+import { recordExport, updateExportDestination } from './exportHistory';
 
 export interface StoredVaultBlob {
   relativePath: string;
@@ -190,7 +192,7 @@ export async function computeStorageStats(): Promise<VaultStorageStats> {
   };
 }
 
-export function triggerBrowserDownload(bytes: Uint8Array, fileName: string, mime: string): void {
+function saveBytesInBrowser(bytes: Uint8Array, fileName: string, mime: string): void {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   const blob = new Blob([copy.buffer], { type: mime });
@@ -198,10 +200,48 @@ export function triggerBrowserDownload(bytes: Uint8Array, fileName: string, mime
   const a = document.createElement('a');
   a.href = url;
   a.download = fileName;
+  a.rel = 'noopener';
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+export function saveBytesToDownloads(
+  bytes: Uint8Array,
+  fileName: string,
+  mime: string,
+  recordId?: string,
+): void {
+  if (isNativeApp()) {
+    void saveBytesOnDevice(bytes, fileName)
+      .then((res) => {
+        if (recordId) updateExportDestination(recordId, res.destination);
+      })
+      .catch(() => {
+        if (recordId) updateExportDestination(recordId, 'Save failed. Use Save Again.');
+      });
+    return;
+  }
+  saveBytesInBrowser(bytes, fileName, mime);
+}
+
+export function triggerBrowserDownload(bytes: Uint8Array, fileName: string, mime: string): void {
+  if (isNativeApp()) {
+    const record = recordExport(
+      {
+        fileName,
+        mime,
+        sizeBytes: bytes.byteLength,
+        destination: NATIVE_DOWNLOAD_FOLDER_LABEL,
+      },
+      bytes,
+    );
+    saveBytesToDownloads(bytes, fileName, mime, record.id);
+    return;
+  }
+  saveBytesToDownloads(bytes, fileName, mime);
+  recordExport({ fileName, mime, sizeBytes: bytes.byteLength }, bytes);
 }
 
 export async function deleteBlobByPath(path: string): Promise<void> {

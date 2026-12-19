@@ -34,6 +34,8 @@ import type {
 } from '../core/types';
 import { formatUtcDisplay, newId } from '../core/timeAndId';
 import { readVaultBlobBytes } from '../core/storage/vaultFileStore';
+import { describeMediaAccessError, getUserMediaWithTimeout } from '../core/device/permissions';
+import { DevicePermissionsCard } from '../components/DevicePermissionsCard';
 import { getTtsLanguageStatuses, isSpeechRecognitionAvailable } from '../engines/ocrAndSpeechEngine';
 import {
   DisclaimerBanner,
@@ -257,7 +259,7 @@ export const GovernanceWorkspaceScreen: React.FC<{ initialTab?: number }> = ({ i
 
   useEffect(() => {
     void refreshAuditAndStats();
-  }, [refreshAuditAndStats]);
+  }, [refreshAuditAndStats, db.auditEvents.length]);
 
   useEffect(() => {
     if (tab !== 1) return;
@@ -399,7 +401,7 @@ export const GovernanceWorkspaceScreen: React.FC<{ initialTab?: number }> = ({ i
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
         throw new Error('Browser microphone / MediaRecorder unsupported.');
       }
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await getUserMediaWithTimeout({ audio: true }, 'microphone');
       const rec = new MediaRecorder(stream);
       chunksRef.current = [];
       recStartRef.current = Date.now();
@@ -422,7 +424,7 @@ export const GovernanceWorkspaceScreen: React.FC<{ initialTab?: number }> = ({ i
       rec.start();
       setRecording(true);
     } catch (err) {
-      setMicError(err instanceof Error ? err.message : 'Microphone access denied.');
+      setMicError(describeMediaAccessError(err, 'microphone'));
     }
   };
 
@@ -746,6 +748,8 @@ export const GovernanceWorkspaceScreen: React.FC<{ initialTab?: number }> = ({ i
               value={`${(storageStats.derivativesBytes / 1024).toFixed(1)} KB`}
             />
           </section>
+
+          <DevicePermissionsCard />
 
           <IosGroupedSection header="Security, Accessibility & Simple UX (§22.2 & §45.2)">
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">

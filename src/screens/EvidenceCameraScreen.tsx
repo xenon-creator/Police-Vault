@@ -12,6 +12,7 @@ import {
 import { useVault } from '../context/VaultContext';
 import { formatUtcDisplay } from '../core/timeAndId';
 import { readVaultBlobBytes, triggerBrowserDownload } from '../core/storage/vaultFileStore';
+import { describeGeolocationError, describeMediaAccessError, getUserMediaWithTimeout } from '../core/device/permissions';
 import { bytesToDataUrl, createSyntheticSceneDataUrl } from '../engines/ocrAndSpeechEngine';
 import {
   DisclaimerBanner,
@@ -47,36 +48,45 @@ export const EvidenceCameraScreen: React.FC = () => {
   const canCreate = can('CREATE');
   const canExport = can('EXPORT');
 
-  useEffect(() => {
-    if (!cameraActive) {
-      streamRef.current?.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
+  const stopCameraStream = () => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+  };
+
+  const closeCamera = () => {
+    stopCameraStream();
+    setCameraActive(false);
+    setCameraError(null);
+  };
+
+  const openCamera = async () => {
+    // Call getUserMedia directly from the click handler so the browser shows its permission prompt.
+    setCameraError(null);
+    setCameraActive(true);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError(describeMediaAccessError(new Error('Camera API unavailable'), 'camera'));
       return;
     }
-    let mounted = true;
-    setCameraError(null);
-    void (async () => {
-      try {
-        if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error('Browser camera stream unavailable.');
-        }
-        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-        if (!mounted) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        streamRef.current = stream;
-        if (videoRef.current) videoRef.current.srcObject = stream;
-      } catch (err) {
-        setCameraError(err instanceof Error ? err.message : 'Camera permission unavailable.');
-      }
-    })();
+    try {
+      stopCameraStream();
+      const stream = await getUserMediaWithTimeout(
+        { video: { facingMode: { ideal: 'environment' } } },
+        'camera',
+      );
+      streamRef.current = stream;
+      if (videoRef.current) videoRef.current.srcObject = stream;
+    } catch (err) {
+      setCameraError(describeMediaAccessError(err, 'camera'));
+    }
+  };
+
+  useEffect(() => {
     return () => {
-      mounted = false;
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     };
-  }, [cameraActive]);
+  }, []);
 
   useEffect(() => {
     if (tab !== 'GALLERY') return;
@@ -118,7 +128,8 @@ export const EvidenceCameraScreen: React.FC = () => {
         );
       },
       (err) => {
-        setGpsStatus(`GPS unavailable: ${err.message}`);
+        setGpsFix(null);
+        setGpsStatus(describeGeolocationError(err));
       },
       { enableHighAccuracy: true, timeout: 8000 },
     );
@@ -277,7 +288,7 @@ export const EvidenceCameraScreen: React.FC = () => {
               <button
                 type="button"
                 disabled={!canCreate}
-                onClick={() => setCameraActive((a) => !a)}
+                onClick={() => (cameraActive ? closeCamera() : void openCamera())}
                 className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[#090B0F] disabled:opacity-40"
               >
                 <Camera className="h-4 w-4" />
@@ -325,14 +336,26 @@ export const EvidenceCameraScreen: React.FC = () => {
             {cameraActive && (
               <div className="space-y-3">
                 {cameraError ? (
-                  <DisclaimerBanner
-                    tone="warning"
-                    text={`${cameraError} Use "Upload Photo" or "Test Photo" instead.`}
-                  />
+                  <div className="space-y-2">
+                    <DisclaimerBanner
+                      tone="warning"
+                      text={`${cameraError} You can also use "Upload Photo" or "Test Photo" instead.`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void openCamera()}
+                      className="ios-press min-h-[44px] w-full rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+                    >
+                      Allow Camera Access / Retry
+                    </button>
+                  </div>
                 ) : (
                   <>
                     <video
-                      ref={videoRef}
+                      ref={(el) => {
+                        videoRef.current = el;
+                        if (el && streamRef.current) el.srcObject = streamRef.current;
+                      }}
                       autoPlay
                       playsInline
                       muted

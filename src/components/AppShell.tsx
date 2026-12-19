@@ -5,6 +5,7 @@ import {
   CalendarClock,
   Camera,
   ChevronLeft,
+  Download,
   FilePlus2,
   FileText,
   FolderLock,
@@ -18,6 +19,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useVault } from '../context/VaultContext';
+import { openExportCenter } from '../core/storage/exportHistory';
 import type { AppRoute } from '../core/types';
 
 interface NavEntry {
@@ -279,7 +281,17 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             {meta.title}
           </h1>
 
-          <div className="flex min-w-[76px] items-center justify-end">
+          <div className="flex min-w-[76px] items-center justify-end gap-1">
+            <button
+              type="button"
+              onClick={openExportCenter}
+              aria-label="Exported files and storage location"
+              title="Exported files & storage location"
+              className="ios-press inline-flex min-h-[44px] items-center gap-1.5 px-2 text-xs font-semibold whitespace-nowrap text-[var(--pv-primary)]"
+            >
+              <Download className="h-4 w-4" />
+              <span className="hidden sm:inline">Exports</span>
+            </button>
             <button
               type="button"
               onClick={lockNow}

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Police Vault</string>
+    <string name="title_activity_main">Police Vault</string>
+    <string name="package_name">com.codelancer.policevault</string>
+    <string name="custom_url_scheme">com.codelancer.policevault</string>
+</resources>
