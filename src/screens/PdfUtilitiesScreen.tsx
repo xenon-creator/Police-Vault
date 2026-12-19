@@ -5,6 +5,7 @@ import { useVault } from '../context/VaultContext';
 import { triggerBrowserDownload } from '../core/storage/vaultFileStore';
 import {
   calculatePoliceDeadlines,
+  compressPdfLossless,
   extractPdfPages,
   getPdfPageCount,
   mergePdfFiles,
@@ -145,6 +146,26 @@ export const PdfUtilitiesScreen: React.FC = () => {
     }
   };
 
+  const handleCompress = async () => {
+    if (!singlePdf || !canExport) return;
+    setPdfBusy(true);
+    try {
+      const res = await compressPdfLossless(singlePdf.bytes);
+      const base = singlePdf.name.replace(/\.pdf$/i, '');
+      const saved = res.originalBytes - res.compressedBytes;
+      triggerBrowserDownload(res.bytes, `${base}_compressed.pdf`, 'application/pdf');
+      postStatus(
+        saved > 0
+          ? `Compressed PDF: ${(res.originalBytes / 1024).toFixed(1)} KB → ${(res.compressedBytes / 1024).toFixed(1)} KB (${(saved / 1024).toFixed(1)} KB saved).`
+          : 'PDF is already optimized; original size kept.',
+      );
+    } catch (err) {
+      postStatus(err instanceof Error ? err.message : 'Compression failed.');
+    } finally {
+      setPdfBusy(false);
+    }
+  };
+
   const handleVerifyQr = async () => {
     const res = await verifyDocumentQrPayload(qrInput, db.documents);
     setQrResult(res);
@@ -259,8 +280,19 @@ export const PdfUtilitiesScreen: React.FC = () => {
 
             {singlePdf ? (
               <div className="space-y-3 text-xs">
-                <div className="font-mono-tabular rounded-[10px] bg-[var(--pv-bg)] px-3 py-2 text-[var(--pv-text)]">
-                  Loaded: <strong>{singlePdf.name}</strong> ({singlePdf.pages} pages)
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-[var(--pv-bg)] px-3 py-2 text-[var(--pv-text)]">
+                  <span className="font-mono-tabular">
+                    Loaded: <strong>{singlePdf.name}</strong> ({singlePdf.pages} pages · {(singlePdf.bytes.byteLength / 1024).toFixed(1)} KB)
+                  </span>
+                  <button
+                    type="button"
+                    disabled={pdfBusy || !canExport}
+                    onClick={() => void handleCompress()}
+                    className="inline-flex min-h-[34px] items-center gap-1 rounded-[8px] bg-[var(--pv-fill)] px-3 font-semibold text-[var(--pv-primary)] disabled:opacity-40"
+                  >
+                    <Layers className="h-3.5 w-3.5" />
+                    <span>Compress PDF</span>
+                  </button>
                 </div>
 
                 <div className="space-y-2 rounded-[12px] border border-[var(--pv-border)] bg-[var(--pv-bg)] p-3">

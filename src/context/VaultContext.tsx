@@ -77,8 +77,8 @@ import {
   type TowerReference,
 } from '../engines/forensicEngine';
 import {
+  autoCropDocumentDataUrl,
   createSyntheticScanDataUrl,
-  cropMarginsDataUrl,
   denoiseAndDeskewDataUrl,
   enhanceDocumentContrastDataUrl,
   rotateDataUrl90,
@@ -88,6 +88,11 @@ import {
 } from '../engines/ocrAndSpeechEngine';
 import { generateSearchablePdfFromImages, type NormalizedRedactionRect } from '../engines/pdfEngine';
 import { newId } from '../core/timeAndId';
+import {
+  onNativeIncomingFiles,
+  setNativeSecureFlag,
+  takePendingIncomingFiles,
+} from '../core/device/vaultNative';
 
 export interface ScanPageItem {
   pageId: string;
@@ -170,9 +175,12 @@ interface VaultContextValue {
   }) => Promise<void>;
   verifyIntegrity: (objectId: string, path: string, expectedSha: string) => Promise<IntegrityCheckResult>;
 
+  // Security overlay
+  isPrivacyCovered: boolean;
+
   // Documents & Editor
-  saveDocumentText: (p: { existingDocId: string | null; title: string; text: string; type: string; caseId?: string | null; tags?: string }) => Promise<DocumentEntity>;
-  saveDocOcrCorrection: (docId: string, pageNo: number, correctedText: string) => Promise<void>;
+  saveDocumentText: (p: { existingDocId: string | null; title: string; text: string; type: string; caseId?: string | null; tags?: string; richHtml?: string | null }) => Promise<DocumentEntity>;
+  saveDocOcrCorrection: (docId: string, pageNo: number, correctedText: string, richHtml?: string | null) => Promise<void>;
   exportDoc: (docId: string, asPdf: boolean) => Promise<void>;
   exportRedactedDocPdf: (docId: string, title: string, bodyText: string, redactions: NormalizedRedactionRect[]) => Promise<void>;
   toggleDocFavorite: (docId: string) => Promise<void>;
@@ -250,6 +258,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     exportsBytes: 0,
   });
   const [lastBackupArchive, setLastBackupArchive] = useState<{ bytes: Uint8Array; name: string } | null>(null);
+  const [isPrivacyCovered, setIsPrivacyCovered] = useState(false);
   const [forensicState, setForensicState] = useState<ForensicWorkspaceState>({
     cdrRows: [],
     ipdrRows: [],
@@ -261,6 +270,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   });
 
   const hiddenAtRef = useRef<number | null>(null);
+  const lastActivityRef = useRef<number>(Date.now());
   const dbRef = useRef(db);
   dbRef.current = db;
   const settingsRef = useRef(settings);
@@ -287,18 +297,26 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     else root.classList.remove('high-contrast');
     if (settings.reducedMotionMode) root.classList.add('reduced-motion');
     else root.classList.remove('reduced-motion');
+    if (settings.lowEndPerformanceMode) root.classList.add('low-end-mode');
+    else root.classList.remove('low-end-mode');
     root.classList.remove('font-scale-large', 'font-scale-xl');
     if (settings.fontScale === 'LARGE') root.classList.add('font-scale-large');
     else if (settings.fontScale === 'XL') root.classList.add('font-scale-xl');
-  }, [settings.highContrastMode, settings.reducedMotionMode, settings.fontScale]);
+  }, [settings.highContrastMode, settings.reducedMotionMode, settings.lowEndPerformanceMode, settings.fontScale]);
+
+  useEffect(() => {
+    void setNativeSecureFlag(settings.flagSecureEnabled !== false);
+  }, [settings.flagSecureEnabled]);
 
   useEffect(() => {
     const onVis = () => {
+      setIsPrivacyCovered(document.hidden);
       if (document.hidden) {
         hiddenAtRef.current = Date.now();
       } else if (hiddenAtRef.current !== null) {
         const elapsed = Date.now() - hiddenAtRef.current;
         hiddenAtRef.current = null;
+        lastActivityRef.current = Date.now();
         if (elapsed >= settingsRef.current.autoLockTimeoutSeconds * 1000) {
           setIsUnlocked(false);
         }
@@ -307,6 +325,62 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
+
+  useEffect(() => {
+    if (isUnlocked) lastActivityRef.current = Date.now();
+  }, [isUnlocked]);
+
+  // Inactivity auto-lock while the app stays open on screen.
+  useEffect(() => {
+    const markActivity = () => {
+      lastActivityRef.current = Date.now();
+    };
+    const events: Array<keyof WindowEventMap> = ['pointerdown', 'keydown', 'touchstart', 'wheel'];
+    events.forEach((ev) => window.addEventListener(ev, markActivity, { passive: true }));
+    const timer = window.setInterval(() => {
+      const timeout = settingsRef.current.autoLockTimeoutSeconds;
+      if (timeout <= 0) return;
+      if (Date.now() - lastActivityRef.current >= timeout * 1000) {
+        setIsUnlocked((prev) => {
+          if (prev) lastActivityRef.current = Date.now();
+          return false;
+        });
+      }
+    }, 2000);
+    return () => {
+      events.forEach((ev) => window.removeEventListener(ev, markActivity));
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const receiveNativeFiles = useCallback(async () => {
+    const files = await takePendingIncomingFiles();
+    if (files.length === 0) return;
+    setPendingImports((prev) => [
+      ...prev,
+      ...files.map((file) => ({ id: newId('q'), file, source: 'OpenWith/Share' })),
+    ]);
+    setRouteStack((prev) =>
+      prev[prev.length - 1]?.name === 'incoming_share' ? prev : [...prev, { name: 'incoming_share' }],
+    );
+    setStatusMessage(`${files.length} shared file(s) received. Review and tap Sanitize & Import.`);
+  }, []);
+
+  useEffect(() => {
+    void receiveNativeFiles();
+    let removeListener: (() => void) | undefined;
+    let disposed = false;
+    void onNativeIncomingFiles(() => {
+      void receiveNativeFiles();
+    }).then((remove) => {
+      if (disposed) remove();
+      else removeListener = remove;
+    });
+    return () => {
+      disposed = true;
+      removeListener?.();
+    };
+  }, [receiveNativeFiles]);
 
   const navigate = useCallback((next: AppRoute) => {
     setRouteStack((prev) => {
@@ -595,6 +669,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       type: string;
       caseId?: string | null;
       tags?: string;
+      richHtml?: string | null;
     }) => {
       const res = await createOrUpdateDocumentFromText(dbRef.current, {
         existingDocId: p.existingDocId,
@@ -604,6 +679,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         caseId: p.caseId ?? null,
         tags: p.tags ?? 'draft',
         actor,
+        richHtml: p.richHtml ?? null,
       });
       setDb(res.state);
       await refreshStats();
@@ -614,8 +690,8 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const saveDocOcrCorrection = useCallback(
-    async (docId: string, pageNo: number, correctedText: string) => {
-      const next = await saveOcrCorrection(dbRef.current, docId, pageNo, correctedText, actor);
+    async (docId: string, pageNo: number, correctedText: string, richHtml?: string | null) => {
+      const next = await saveOcrCorrection(dbRef.current, docId, pageNo, correctedText, actor, richHtml);
       setDb(next);
       await refreshStats();
       setStatusMessage('Saved corrected OCR as new DOCX derivative (raw OCR preserved).');
@@ -720,9 +796,9 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const cropScanPage = useCallback(async (pageId: string) => {
     const target = scanPages.find((p) => p.pageId === pageId);
     if (!target) return;
-    const cropped = await cropMarginsDataUrl(target.displayDataUrl, 0.06);
+    const cropped = await autoCropDocumentDataUrl(target.displayDataUrl);
     setScanPages((prev) => prev.map((p) => (p.pageId === pageId ? { ...p, displayDataUrl: cropped } : p)));
-    setStatusMessage('Trimmed 6% border margins (original retained).');
+    setStatusMessage('Auto-detected page edges and cropped (original retained).');
   }, [scanPages]);
 
   const denoiseScanPage = useCallback(async (pageId: string, deskewDeg = 0) => {
@@ -730,7 +806,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (!target) return;
     const cleaned = await denoiseAndDeskewDataUrl(target.displayDataUrl, deskewDeg);
     setScanPages((prev) => prev.map((p) => (p.pageId === pageId ? { ...p, displayDataUrl: cleaned, enhanced: true } : p)));
-    setStatusMessage('Applied shadow removal & deskew.');
+    setStatusMessage('Applied shadow removal & auto-deskew.');
   }, [scanPages]);
 
   const enhanceScanPage = useCallback(async (pageId: string) => {
@@ -1026,6 +1102,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const value: VaultContextValue = {
     db,
     settings,
+    isPrivacyCovered,
     isUnlocked,
     lockError,
     route,

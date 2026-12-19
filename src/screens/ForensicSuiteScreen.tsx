@@ -22,7 +22,7 @@ import { formatDurationSeconds, formatUtcDisplay } from '../core/timeAndId';
 import { triggerBrowserDownload } from '../core/storage/vaultFileStore';
 import { generateDocxBytes } from '../engines/docxEngine';
 import { generateTextPdfBytes } from '../engines/pdfEngine';
-import { CAUTION_LIBRARY, type DataQualityReport } from '../engines/forensicEngine';
+import { CAUTION_LIBRARY, convertJsonRecordsToCsv, type DataQualityReport } from '../engines/forensicEngine';
 import {
   analyzeEmailHeaders,
   analyzeUrlDomainIp,
@@ -98,9 +98,20 @@ export const ForensicSuiteScreen: React.FC = () => {
   const handleUploadCsv = async (file: File) => {
     setBusy(true);
     try {
-      const csvText = await file.text();
+      const rawText = await file.text();
+      const isJson = /\.json$/i.test(file.name) || /^\s*[[{]/.test(rawText);
+      let csvText = rawText;
+      if (isJson) {
+        const converted = convertJsonRecordsToCsv(rawText);
+        if (!converted) {
+          postStatus(`Could not parse '${file.name}' as a JSON record array.`);
+          return;
+        }
+        csvText = converted;
+      }
       await importForensicCsv(file.name, importKind, csvText);
       setTab('CDR_IPDR');
+      postStatus(`Imported ${file.name}${isJson ? ' (JSON converted to normalized rows)' : ''}.`);
     } finally {
       setBusy(false);
     }
@@ -262,6 +273,31 @@ export const ForensicSuiteScreen: React.FC = () => {
     return { nodes, edges: Array.from(edgeMap.values()), coords, filteredRows };
   }, [forensicState.cdrRows, graphSliceFilter]);
 
+  const imeiAssociations = useMemo(() => {
+    const map = new Map<string, { imei: string; numbers: Set<string>; calls: number; first: number | null; last: number | null; rows: string[] }>();
+    for (const r of forensicState.cdrRows) {
+      if (!r.imei.trim()) continue;
+      const entry = map.get(r.imei) ?? {
+        imei: r.imei,
+        numbers: new Set<string>(),
+        calls: 0,
+        first: null,
+        last: null,
+        rows: [],
+      };
+      entry.numbers.add(r.callingNumber);
+      entry.numbers.add(r.calledNumber);
+      entry.calls += 1;
+      entry.rows.push(`${r.sourceFile}:${r.rowNo}`);
+      if (r.tsUtcMillis !== null) {
+        entry.first = entry.first === null ? r.tsUtcMillis : Math.min(entry.first, r.tsUtcMillis);
+        entry.last = entry.last === null ? r.tsUtcMillis : Math.max(entry.last, r.tsUtcMillis);
+      }
+      map.set(r.imei, entry);
+    }
+    return Array.from(map.values()).sort((a, b) => b.calls - a.calls);
+  }, [forensicState.cdrRows]);
+
   const maxHourly = Math.max(1, ...(forensicState.cdrResult?.hourlyDistribution ?? [1]));
 
   return (
@@ -357,7 +393,7 @@ export const ForensicSuiteScreen: React.FC = () => {
               <input
                 ref={csvInputRef}
                 type="file"
-                accept=".csv,text/csv,text/plain"
+                accept=".csv,.json,text/csv,application/json,text/plain"
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
@@ -887,6 +923,49 @@ export const ForensicSuiteScreen: React.FC = () => {
               <p className="text-xs text-[var(--pv-text-muted)]">
                 Inspects JPEG EXIF camera/GPS headers, PNG dimensions, PDF dictionary tags & /JavaScript tokens, DOCX core properties & vbaProject.bin, plus SHA-256/SHA-512 locally.
               </p>
+            )}
+          </section>
+
+          {/* IMEI / IMSI Association Analyzer (§32) */}
+          <section className="space-y-3 rounded-[18px] border border-[var(--pv-border)]/70 bg-[var(--pv-surface)] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <RadioTower className="h-4 w-4 text-[var(--pv-primary)]" />
+                <span className="text-sm font-semibold text-[var(--pv-text)]">
+                  IMEI / IMSI Association Analyzer (from imported CDR)
+                </span>
+              </div>
+              <span className="font-mono-tabular text-[11px] text-[var(--pv-text-muted)]">
+                {imeiAssociations.length} device identifier(s)
+              </span>
+            </div>
+            {imeiAssociations.length === 0 ? (
+              <p className="text-xs text-[var(--pv-text-muted)]">
+                Import a CDR file that includes an IMEI column to review device/SIM association appearances and time ranges.
+              </p>
+            ) : (
+              <div className="space-y-2 text-xs">
+                <DisclaimerBanner
+                  tone="warning"
+                  text="IMEI/IMSI association reflects CDR rows only. Records may be incomplete, duplicated, mistyped, or affected by dual-SIM/device changes; it does not prove identity."
+                />
+                <IosGroupedSection>
+                  {imeiAssociations.map((g) => (
+                    <div key={g.imei} className="space-y-1 px-4 py-2.5">
+                      <div className="font-mono-tabular font-semibold text-[var(--pv-text)]">
+                        IMEI {masked ? `${g.imei.slice(0, 4)}••••${g.imei.slice(-4)}` : g.imei} · {g.calls} call(s)
+                      </div>
+                      <div className="font-mono-tabular text-[11px] text-[var(--pv-text-secondary)]">
+                        Numbers: {Array.from(g.numbers).map((n) => maskIdentifier(n, masked)).join(', ')}
+                      </div>
+                      <div className="font-mono-tabular text-[10px] text-[var(--pv-text-muted)]">
+                        {g.first !== null ? `First: ${formatUtcDisplay(g.first)} · Last: ${formatUtcDisplay(g.last!)} · ` : ''}
+                        Sources: {g.rows.slice(0, 6).join(', ')}{g.rows.length > 6 ? ` +${g.rows.length - 6} more` : ''}
+                      </div>
+                    </div>
+                  ))}
+                </IosGroupedSection>
+              </div>
             )}
           </section>
 

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Capacitor } from '@capacitor/core';
+import { Shield } from 'lucide-react';
 import { VaultProvider, useVault } from './context/VaultContext';
 import { AppShell } from './components/AppShell';
 import { ToastBanner } from './components/VaultUi';
@@ -22,7 +23,7 @@ import { OsintWorkspaceScreen } from './screens/OsintWorkspaceScreen';
 const ROOT_TABS = ['home', 'documents', 'scan', 'templates', 'more'];
 
 const VaultRouter: React.FC = () => {
-  const { isUnlocked, route, statusMessage, clearStatus, goBack } = useVault();
+  const { isUnlocked, route, statusMessage, clearStatus, goBack, isPrivacyCovered } = useVault();
 
   const navStateRef = useRef({ isUnlocked, routeName: route.name, goBack });
   navStateRef.current = { isUnlocked, routeName: route.name, goBack };
@@ -64,6 +65,7 @@ const VaultRouter: React.FC = () => {
   if (!isUnlocked) {
     return (
       <>
+        {isPrivacyCovered && <PrivacyCover />}
         <LockScreen />
         <ToastBanner message={statusMessage} onDismiss={clearStatus} />
       </>
@@ -124,12 +126,24 @@ const VaultRouter: React.FC = () => {
 
   return (
     <>
+      {isPrivacyCovered && <PrivacyCover />}
       <AppShell>{screen}</AppShell>
       <ExportCenter />
       <ToastBanner message={statusMessage} onDismiss={clearStatus} />
     </>
   );
 };
+
+const PrivacyCover: React.FC = () => (
+  <div className="pv-privacy-cover" aria-hidden="true">
+    <div className="flex flex-col items-center gap-2 text-center">
+      <Shield className="h-8 w-8 text-[var(--pv-primary)]" />
+      <span className="font-mono-tabular text-xs font-semibold tracking-widest text-[var(--pv-text-muted)]">
+        POLICE VAULT · CONTENT PROTECTED
+      </span>
+    </div>
+  </div>
+);
 
 export function App() {
   return (

@@ -30,6 +30,21 @@ export async function getPdfPageCount(bytes: Uint8Array): Promise<number> {
   return pdf.getPageCount();
 }
 
+/**
+ * Re-saves a PDF with object streams and without unused objects.
+ * This is a lossless optimization; text and vectors stay editable.
+ */
+export async function compressPdfLossless(
+  bytes: Uint8Array,
+): Promise<{ bytes: Uint8Array; originalBytes: number; compressedBytes: number }> {
+  const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
+  const out = await pdf.save({ useObjectStreams: true, addDefaultPage: false, objectsPerTick: 100 });
+  const result = new Uint8Array(out);
+  // Never return a larger file than the original.
+  const finalBytes = result.byteLength < bytes.byteLength ? result : bytes;
+  return { bytes: finalBytes, originalBytes: bytes.byteLength, compressedBytes: finalBytes.byteLength };
+}
+
 export async function mergePdfFiles(inputs: Uint8Array[]): Promise<{ bytes: Uint8Array; pageCount: number }> {
   if (inputs.length === 0) throw new Error('Select at least one PDF file to merge.');
   const merged = await PDFDocument.create();

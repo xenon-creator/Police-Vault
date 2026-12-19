@@ -65,6 +65,7 @@ body {
 
 .ios-press {
   transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), opacity 150ms ease;
+  touch-action: manipulation;
 }
 
 .ios-press:active {
@@ -101,4 +102,63 @@ body {
 
 .font-scale-xl {
   font-size: 19.5px;
+}
+
+.low-end-mode * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+
+.pv-privacy-cover {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000000;
+}
+
+.pv-editor-surface {
+  white-space: pre-wrap;
+  word-break: break-word;
+  outline: none;
+}
+
+.pv-editor-surface ul {
+  list-style: disc;
+  padding-left: 1.5rem;
+}
+
+.pv-editor-surface ol {
+  list-style: decimal;
+  padding-left: 1.5rem;
+}
+
+.pv-editor-surface table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.4rem 0;
+}
+
+.pv-editor-surface th,
+.pv-editor-surface td {
+  border: 1px solid var(--pv-border);
+  padding: 4px 6px;
+  min-width: 48px;
+  vertical-align: top;
+}
+
+.pv-editor-surface hr.pv-page-break {
+  border: 0;
+  border-top: 2px dashed var(--pv-primary);
+  margin: 1rem 0;
+  position: relative;
+}
+
+.pv-editor-surface:empty::before {
+  content: attr(data-placeholder);
+  color: var(--pv-text-muted);
+  pointer-events: none;
 }

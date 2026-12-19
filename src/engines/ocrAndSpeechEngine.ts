@@ -58,6 +58,141 @@ export async function cropMarginsDataUrl(dataUrl: string, marginPct = 0.06): Pro
   return canvas.toDataURL('image/jpeg', 0.92);
 }
 
+/**
+ * Detects the document boundary against the page background and crops to it.
+ * Falls back to a 6% border trim when a clear edge cannot be found.
+ */
+export async function autoCropDocumentDataUrl(dataUrl: string): Promise<string> {
+  const img = await loadImageFromDataUrl(dataUrl);
+  const workW = Math.min(img.width, 700);
+  const ratio = img.width / workW;
+  const workH = Math.max(1, Math.round(img.height / ratio));
+  const probe = document.createElement('canvas');
+  probe.width = workW;
+  probe.height = workH;
+  const pctx = probe.getContext('2d', { willReadFrequently: true })!;
+  pctx.drawImage(img, 0, 0, workW, workH);
+  const data = pctx.getImageData(0, 0, workW, workH).data;
+
+  // Estimate background from the four corners.
+  const cornerSamples: number[] = [];
+  const sampleCorner = (sx: number, sy: number) => {
+    for (let dy = 0; dy < 8; dy++) {
+      for (let dx = 0; dx < 8; dx++) {
+        const x = Math.max(0, Math.min(workW - 1, sx + dx));
+        const y = Math.max(0, Math.min(workH - 1, sy + dy));
+        const i = (y * workW + x) * 4;
+        cornerSamples.push(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+      }
+    }
+  };
+  sampleCorner(0, 0);
+  sampleCorner(workW - 8, 0);
+  sampleCorner(0, workH - 8);
+  sampleCorner(workW - 8, workH - 8);
+  cornerSamples.sort((a, b) => a - b);
+  const bgLum = cornerSamples[Math.floor(cornerSamples.length * 0.5)] ?? 255;
+  const threshold = 38;
+
+  let minX = workW;
+  let minY = workH;
+  let maxX = -1;
+  let maxY = -1;
+  const colCounts = new Array<number>(workW).fill(0);
+  const rowCounts = new Array<number>(workH).fill(0);
+  for (let y = 0; y < workH; y++) {
+    for (let x = 0; x < workW; x++) {
+      const i = (y * workW + x) * 4;
+      const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      if (Math.abs(lum - bgLum) > threshold) {
+        colCounts[x] += 1;
+        rowCounts[y] += 1;
+      }
+    }
+  }
+  const minColInk = Math.max(2, Math.floor(workH * 0.004));
+  const minRowInk = Math.max(2, Math.floor(workW * 0.004));
+  for (let x = 0; x < workW; x++) {
+    if (colCounts[x] >= minColInk) {
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+    }
+  }
+  for (let y = 0; y < workH; y++) {
+    if (rowCounts[y] >= minRowInk) {
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    }
+  }
+
+  if (maxX <= minX || maxY <= minY) {
+    return cropMarginsDataUrl(dataUrl, 0.06);
+  }
+  const padX = Math.round((maxX - minX) * 0.02);
+  const padY = Math.round((maxY - minY) * 0.02);
+  const left = Math.max(0, minX - padX) * ratio;
+  const top = Math.max(0, minY - padY) * ratio;
+  const right = Math.min(workW - 1, maxX + padX) * ratio;
+  const bottom = Math.min(workH - 1, maxY + padY) * ratio;
+  const w = Math.max(40, Math.round(right - left));
+  const h = Math.max(40, Math.round(bottom - top));
+  if (w > img.width * 0.98 && h > img.height * 0.98) {
+    return cropMarginsDataUrl(dataUrl, 0.06);
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(img, left, top, w, h, 0, 0, w, h);
+  return canvas.toDataURL('image/jpeg', 0.92);
+}
+
+/**
+ * Estimates small skew angles from a downscaled binarized copy using horizontal
+ * projection profile variance. Returns an angle in degrees (positive = rotate CW).
+ */
+export function estimateSkewAngleDegrees(data: Uint8ClampedArray, width: number, height: number): number {
+  const dark: number[] = [];
+  for (let i = 0; i < data.length; i += 4) {
+    const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    dark.push(lum < 140 ? 1 : 0);
+  }
+  const score = (angleDeg: number): number => {
+    const rad = (angleDeg * Math.PI) / 180;
+    const tan = Math.tan(rad);
+    const rowSums = new Float64Array(height);
+    const cx = width / 2;
+    const cy = height / 2;
+    for (let y = 0; y < height; y++) {
+      let sum = 0;
+      for (let x = 0; x < width; x++) {
+        if (!dark[y * width + x]) continue;
+        const ry = Math.round(y + (x - cx) * tan - (cy - cy));
+        if (ry >= 0 && ry < height) sum += 1;
+      }
+      rowSums[y] = sum;
+    }
+    let mean = 0;
+    for (let y = 0; y < height; y++) mean += rowSums[y];
+    mean /= height;
+    let variance = 0;
+    for (let y = 0; y < height; y++) variance += (rowSums[y] - mean) ** 2;
+    return variance;
+  };
+  let bestAngle = 0;
+  let bestScore = -1;
+  for (let a = -8; a <= 8; a += 1) {
+    const s = score(a);
+    if (s > bestScore) {
+      bestScore = s;
+      bestAngle = a;
+    }
+  }
+  return bestAngle;
+}
+
 export async function denoiseAndDeskewDataUrl(dataUrl: string, deskewDeg = 0): Promise<string> {
   const img = await loadImageFromDataUrl(dataUrl);
   const canvas = document.createElement('canvas');
@@ -66,9 +201,30 @@ export async function denoiseAndDeskewDataUrl(dataUrl: string, deskewDeg = 0): P
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  let angle = deskewDeg;
+  if (!angle) {
+    // Estimate skew on a downscaled probe, then rotate the full-resolution page.
+    const probeW = Math.min(img.width, 360);
+    const probeH = Math.max(1, Math.round((img.height / img.width) * probeW));
+    const probe = document.createElement('canvas');
+    probe.width = probeW;
+    probe.height = probeH;
+    const pctx = probe.getContext('2d', { willReadFrequently: true })!;
+    pctx.fillStyle = '#FFFFFF';
+    pctx.fillRect(0, 0, probeW, probeH);
+    pctx.drawImage(img, 0, 0, probeW, probeH);
+    const estimated = estimateSkewAngleDegrees(
+      pctx.getImageData(0, 0, probeW, probeH).data,
+      probeW,
+      probeH,
+    );
+    if (Math.abs(estimated) >= 1) angle = -estimated;
+  }
+
   ctx.save();
   ctx.translate(canvas.width / 2, canvas.height / 2);
-  ctx.rotate((deskewDeg * Math.PI) / 180);
+  ctx.rotate((angle * Math.PI) / 180);
   ctx.drawImage(img, -img.width / 2, -img.height / 2);
   ctx.restore();
 

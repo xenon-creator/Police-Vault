@@ -1,7 +1,21 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlignCenter,
+  AlignJustify,
+  AlignLeft,
+  AlignRight,
   AlertTriangle,
+  Bold,
   CheckCircle2,
+  Heading2,
+  ImagePlus,
+  IndentDecrease,
+  IndentIncrease,
+  Italic,
+  List,
+  ListOrdered,
+  Table2,
+  Underline,
   Download,
   EyeOff,
   FileText,
@@ -26,7 +40,14 @@ import {
 import { useVault } from '../context/VaultContext';
 import { formatUtcDisplay } from '../core/timeAndId';
 import { readVaultBlobBytes, triggerBrowserDownload, type IntegrityCheckResult } from '../core/storage/vaultFileStore';
-import { readDocxBytes } from '../engines/docxEngine';
+import { docxModelToPlainText, readDocxBytes } from '../engines/docxEngine';
+import {
+  buildEditorTableHtml,
+  editorElementToPlainText,
+  plainTextToEditorHtml,
+} from '../engines/richDocEngine';
+import { extractPdfText, renderPdfToImages } from '../engines/pdfRenderEngine';
+import { bytesToDataUrl } from '../engines/ocrAndSpeechEngine';
 import { krutiDevToUnicode, unicodeToKrutiDev } from '../engines/krutidevEngine';
 import {
   checkDocumentPreflight,
@@ -197,6 +218,8 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
     settings,
     can,
     goBack,
+    navigate,
+    addScanDataUrl,
     saveDocumentText,
     saveDocOcrCorrection,
     exportDoc,
@@ -231,11 +254,21 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
 
   const [title, setTitle] = useState(doc?.title ?? '');
   const [bodyText, setBodyText] = useState('');
+  const [loadedHtml, setLoadedHtml] = useState('');
+  const [editorInstance, setEditorInstance] = useState(0);
   const [undoStack, setUndoStack] = useState<string[]>([]);
   const [redoStack, setRedoStack] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [editorFont, setEditorFont] = useState<'DEVANAGARI' | 'MONO' | 'KRUTI'>('DEVANAGARI');
   const [folderInput, setFolderInput] = useState(doc?.folder ?? 'General');
+  const [textColor, setTextColor] = useState('#F5F5F7');
+  const [highlightColor, setHighlightColor] = useState('#FFE58A');
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [pdfPages, setPdfPages] = useState<string[]>([]);
+  const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
+
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  const lastHtmlRef = useRef<string>('');
 
   const [showFindReplace, setShowFindReplace] = useState(false);
   const [findQuery, setFindQuery] = useState('');
@@ -272,32 +305,81 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
     let cancelled = false;
     void (async () => {
       let loaded = '';
-      const latestDocx = versions.find((v) => v.filePath.includes('.docx'));
-      if (latestDocx) {
-        try {
-          const bytes = await readVaultBlobBytes(latestDocx.filePath);
-          const model = await readDocxBytes(bytes, doc.title);
-          loaded = model.paragraphs.map((p) => p.text).join('\n');
-        } catch {
-          loaded = latestDocx.textSnapshot || '';
+      let loadedRich: string | null = null;
+      const latestRich = versions.find((v) => v.richHtml);
+      if (latestRich?.richHtml) {
+        loadedRich = latestRich.richHtml;
+        loaded = latestRich.textSnapshot || '';
+      } else {
+        const latestDocx = versions.find((v) => v.filePath.includes('.docx'));
+        if (latestDocx) {
+          try {
+            const bytes = await readVaultBlobBytes(latestDocx.filePath);
+            const model = await readDocxBytes(bytes, doc.title);
+            loaded = docxModelToPlainText(model);
+          } catch {
+            loaded = latestDocx.textSnapshot || '';
+          }
         }
       }
       if (!loaded && ocrResults.length > 0) {
-        loaded = ocrResults.map((o) => o.correctedText || o.rawText).join('\n\n--- Page Break ---\n\n');
+        loaded = ocrResults.map((o) => o.correctedText || o.rawText).join('\n\n---PAGE_BREAK---\n\n');
       }
-      if (!loaded) {
+      if (!loaded && doc.type !== 'PDF' && !['JPEG', 'PNG', 'WEBP'].includes(doc.type)) {
         loaded = versions[0]?.textSnapshot || doc.searchableText || '';
       }
       if (!cancelled) {
+        const html = loadedRich ?? plainTextToEditorHtml(loaded);
+        setLoadedHtml(html);
+        lastHtmlRef.current = html;
         setBodyText(loaded);
         setUndoStack([]);
         setRedoStack([]);
+        setEditorInstance((n) => n + 1);
       }
     })();
     return () => {
       cancelled = true;
     };
   }, [doc, versions, ocrResults]);
+
+  // PDF viewer & image preview for imported files.
+  useEffect(() => {
+    if (!doc) return;
+    let cancelled = false;
+    setPdfPages([]);
+    setImagePreviewUrl(null);
+    const currentVer = db.documentVersions.find((v) => v.versionId === doc.currentVersionId);
+    if (doc.type === 'PDF') {
+      void (async () => {
+        setPreviewBusy(true);
+        try {
+          const path = doc.originalPath;
+          const bytes = await readVaultBlobBytes(path);
+          const rendered = await renderPdfToImages(bytes, { maxPages: 8, scale: 1.1, quality: 0.78 });
+          if (!cancelled) setPdfPages(rendered.map((p) => p.dataUrl));
+        } catch (err) {
+          if (!cancelled) postStatus(`PDF viewer could not render file: ${err instanceof Error ? err.message : 'unknown error'}`);
+        } finally {
+          if (!cancelled) setPreviewBusy(false);
+        }
+      })();
+    } else if (['JPEG', 'PNG', 'WEBP'].includes(doc.type)) {
+      void (async () => {
+        try {
+          const targetPath = currentVer?.filePath && !currentVer.filePath.endsWith('.docx.enc') ? currentVer.filePath : doc.originalPath;
+          const bytes = await readVaultBlobBytes(targetPath);
+          if (!cancelled) setImagePreviewUrl(bytesToDataUrl(bytes, doc.mime || 'image/jpeg'));
+        } catch {
+          // preview optional
+        }
+      })();
+    }
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc?.docId, doc?.updatedAt, doc?.type]);
 
   // Autosave support when enabled
   useEffect(() => {
@@ -311,6 +393,7 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
         type: doc.type === 'TEMPLATE_OUT' ? 'TEMPLATE_OUT' : doc.type === 'SCAN' ? 'SCAN' : 'DOCX',
         caseId: doc.caseId,
         tags: doc.tags,
+        richHtml: editorRef.current?.innerHTML ?? null,
       });
     }, 3500);
     return () => clearTimeout(timer);
@@ -320,11 +403,17 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
   const loadVersionText = async (versionId: string): Promise<string> => {
     const v = versions.find((item) => item.versionId === versionId);
     if (!v) return '';
+    if (v.richHtml) {
+      const holder = document.createElement('div');
+      holder.innerHTML = v.richHtml;
+      const txt = editorElementToPlainText(holder);
+      if (txt.trim()) return txt;
+    }
     if (v.filePath.includes('.docx')) {
       try {
         const bytes = await readVaultBlobBytes(v.filePath);
         const model = await readDocxBytes(bytes, doc?.title ?? 'Document');
-        const txt = model.paragraphs.map((p) => p.text).join('\n');
+        const txt = docxModelToPlainText(model);
         if (txt.trim()) return txt;
       } catch {
         // fallback to snapshot
@@ -377,33 +466,89 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
     );
   }
 
+  const applyEditorHtml = (html: string, plainOverride?: string) => {
+    const el = editorRef.current;
+    if (el) el.innerHTML = html;
+    if (el) {
+      const plain = plainOverride ?? editorElementToPlainText(el);
+      setBodyText(plain);
+    } else if (plainOverride !== undefined) {
+      setBodyText(plainOverride);
+    }
+    lastHtmlRef.current = html;
+  };
+
   const handleTextChange = (next: string) => {
-    setUndoStack((prev) => [...prev.slice(-19), bodyText]);
+    const el = editorRef.current;
+    const currentHtml = el?.innerHTML ?? lastHtmlRef.current;
+    setUndoStack((prev) => [...prev.slice(-19), currentHtml]);
     setRedoStack([]);
-    setBodyText(next);
+    applyEditorHtml(plainTextToEditorHtml(next), next);
+  };
+
+  const handleEditorInput = () => {
+    const el = editorRef.current;
+    if (!el) return;
+    const html = el.innerHTML;
+    if (html !== lastHtmlRef.current) {
+      setUndoStack((prev) => [...prev.slice(-19), lastHtmlRef.current]);
+      setRedoStack([]);
+      lastHtmlRef.current = html;
+    }
+    setBodyText(editorElementToPlainText(el));
+  };
+
+  const execEditorCommand = (command: string, value?: string) => {
+    if (!can('EDIT')) return;
+    const el = editorRef.current;
+    if (!el) return;
+    el.focus();
+    try {
+      document.execCommand(command, false, value);
+    } catch {
+      postStatus(`Formatting action '${command}' is not supported by this device.`);
+    }
+    handleEditorInput();
+  };
+
+  const insertEditorHtml = (html: string) => {
+    if (!can('EDIT')) return;
+    const el = editorRef.current;
+    if (!el) return;
+    el.focus();
+    try {
+      const ok = document.execCommand('insertHTML', false, html);
+      if (!ok) el.innerHTML += html;
+    } catch {
+      el.innerHTML += html;
+    }
+    handleEditorInput();
   };
 
   const handleUndo = () => {
     if (undoStack.length === 0) return;
     const prev = undoStack[undoStack.length - 1];
+    const currentHtml = editorRef.current?.innerHTML ?? lastHtmlRef.current;
     setUndoStack((s) => s.slice(0, -1));
-    setRedoStack((r) => [...r.slice(-19), bodyText]);
-    setBodyText(prev);
+    setRedoStack((r) => [...r.slice(-19), currentHtml]);
+    applyEditorHtml(prev);
   };
 
   const handleRedo = () => {
     if (redoStack.length === 0) return;
     const next = redoStack[redoStack.length - 1];
+    const currentHtml = editorRef.current?.innerHTML ?? lastHtmlRef.current;
     setRedoStack((r) => r.slice(0, -1));
-    setUndoStack((s) => [...s.slice(-19), bodyText]);
-    setBodyText(next);
+    setUndoStack((s) => [...s.slice(-19), currentHtml]);
+    applyEditorHtml(next);
   };
 
   const handleSaveVersion = async () => {
     setSaving(true);
     try {
+      const richHtml = editorRef.current?.innerHTML ?? null;
       if (doc.type === 'SCAN' && ocrResults.length === 1) {
-        await saveDocOcrCorrection(doc.docId, ocrResults[0].pageNo, bodyText);
+        await saveDocOcrCorrection(doc.docId, ocrResults[0].pageNo, bodyText, richHtml);
       } else {
         await saveDocumentText({
           existingDocId: doc.docId,
@@ -412,11 +557,55 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
           type: doc.type === 'TEMPLATE_OUT' ? 'TEMPLATE_OUT' : doc.type === 'SCAN' ? 'SCAN' : 'DOCX',
           caseId: doc.caseId,
           tags: doc.tags,
+          richHtml,
         });
       }
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleExtractPdfTextToEditor = async () => {
+    if (!doc) return;
+    setPreviewBusy(true);
+    try {
+      const bytes = await readVaultBlobBytes(doc.originalPath);
+      const info = await extractPdfText(bytes);
+      if (!info.text.trim()) {
+        postStatus('No embedded text found in this PDF (scanned PDF). Use "Open Pages in Scanner" for OCR.');
+        return;
+      }
+      handleTextChange(info.text);
+      postStatus(`Extracted text from ${info.pageCount} page(s) into the editor. Save Version to create an editable DOCX copy.`);
+    } catch (err) {
+      postStatus(`PDF text extraction failed: ${err instanceof Error ? err.message : 'unreadable PDF'}`);
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
+
+  const handlePdfPagesToScanner = async () => {
+    if (!doc) return;
+    setPreviewBusy(true);
+    try {
+      const bytes = await readVaultBlobBytes(doc.originalPath);
+      const pages = await renderPdfToImages(bytes, { maxPages: 20, scale: 1.6, quality: 0.85 });
+      if (pages.length === 0) return;
+      pages.forEach((p) => addScanDataUrl(p.dataUrl));
+      postStatus(`Added ${pages.length} PDF page(s) to the Scanner OCR queue.`);
+      navigate({ name: 'scan' });
+    } catch (err) {
+      postStatus(`Could not send PDF pages to scanner: ${err instanceof Error ? err.message : 'unreadable PDF'}`);
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
+
+  const handleImageToScanner = () => {
+    if (!imagePreviewUrl) return;
+    addScanDataUrl(imagePreviewUrl);
+    postStatus('Image added to the Scanner OCR queue. Run Offline OCR there.');
+    navigate({ name: 'scan' });
   };
 
   const handleVerifyHash = async (versionPath?: string, expectedSha?: string) => {
@@ -728,8 +917,267 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
         </IosGroupedSection>
       )}
 
+      {/* PDF Viewer for imported PDF files */}
+      {doc.type === 'PDF' && (
+        <section className="space-y-3 rounded-[18px] border border-[var(--pv-border)]/70 bg-[var(--pv-surface)] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-semibold text-[var(--pv-primary)]">PDF Viewer & Import</div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={previewBusy || !can('CREATE')}
+                onClick={() => void handleExtractPdfTextToEditor()}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-[10px] bg-[var(--pv-fill)] px-3 py-1 text-xs font-semibold text-[var(--pv-text)] disabled:opacity-40"
+              >
+                <FileText className="h-3.5 w-3.5 text-[var(--pv-primary)]" />
+                <span>Extract Text to Editor</span>
+              </button>
+              <button
+                type="button"
+                disabled={previewBusy || !can('CREATE')}
+                onClick={() => void handlePdfPagesToScanner()}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-[10px] bg-[var(--pv-fill)] px-3 py-1 text-xs font-semibold text-[var(--pv-text)] disabled:opacity-40"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[var(--pv-amber)]" />
+                <span>Open Pages in Scanner (OCR)</span>
+              </button>
+            </div>
+          </div>
+          {previewBusy && pdfPages.length === 0 ? (
+            <div className="rounded-[12px] bg-[var(--pv-bg)] p-4 text-center text-xs text-[var(--pv-text-muted)]">
+              Rendering PDF pages…
+            </div>
+          ) : pdfPages.length > 0 ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {pdfPages.map((src, idx) => (
+                <figure key={idx} className="overflow-hidden rounded-[12px] border border-[var(--pv-border)] bg-white">
+                  <img src={src} alt={`PDF page ${idx + 1}`} className="w-full object-contain" />
+                  <figcaption className="font-mono-tabular border-t border-[var(--pv-border)] bg-[var(--pv-bg)] px-2 py-1 text-[10px] text-[var(--pv-text-muted)]">
+                    Page {idx + 1}
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-[var(--pv-text-muted)]">
+              No page preview rendered yet. Use "Open Pages in Scanner" to OCR a scanned PDF.
+            </p>
+          )}
+        </section>
+      )}
+
+      {/* Image preview for imported/photo documents */}
+      {['JPEG', 'PNG', 'WEBP'].includes(doc.type) && imagePreviewUrl && (
+        <section className="space-y-3 rounded-[18px] border border-[var(--pv-border)]/70 bg-[var(--pv-surface)] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-semibold text-[var(--pv-primary)]">Image Original</div>
+            <button
+              type="button"
+              disabled={!can('CREATE')}
+              onClick={handleImageToScanner}
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-[10px] bg-[var(--pv-fill)] px-3 py-1 text-xs font-semibold text-[var(--pv-text)] disabled:opacity-40"
+            >
+              <ImagePlus className="h-3.5 w-3.5 text-[var(--pv-primary)]" />
+              <span>Send to Scanner / OCR</span>
+            </button>
+          </div>
+          <img
+            src={imagePreviewUrl}
+            alt={doc.title}
+            className="mx-auto max-h-96 rounded-[10px] bg-white object-contain"
+          />
+        </section>
+      )}
+
       {/* Formatting & Font Controls Bar */}
       <section className="space-y-2.5">
+        <div className="flex flex-wrap items-center gap-1 rounded-[14px] border border-[var(--pv-border)]/70 bg-[var(--pv-surface)] px-3 py-2">
+          <button
+            type="button"
+            title="Bold"
+            aria-label="Bold"
+            disabled={!can('EDIT')}
+            onClick={() => execEditorCommand('bold')}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--pv-fill)] text-[var(--pv-text)] disabled:opacity-40"
+          >
+            <Bold className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Italic"
+            aria-label="Italic"
+            disabled={!can('EDIT')}
+            onClick={() => execEditorCommand('italic')}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--pv-fill)] text-[var(--pv-text)] disabled:opacity-40"
+          >
+            <Italic className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Underline"
+            aria-label="Underline"
+            disabled={!can('EDIT')}
+            onClick={() => execEditorCommand('underline')}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--pv-fill)] text-[var(--pv-text)] disabled:opacity-40"
+          >
+            <Underline className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Heading"
+            disabled={!can('EDIT')}
+            onClick={() => {
+              const el = editorRef.current;
+              if (!el) return;
+              el.focus();
+              const isHeading = Boolean(document.queryCommandValue('formatBlock')?.match(/h[1-4]/i));
+              document.execCommand('formatBlock', false, isHeading ? 'div' : 'h2');
+              handleEditorInput();
+            }}
+            className="inline-flex h-8 items-center gap-1 rounded-[8px] bg-[var(--pv-fill)] px-2 text-[11px] font-medium text-[var(--pv-text)] disabled:opacity-40"
+          >
+            <Heading2 className="h-3.5 w-3.5" />
+            <span>Heading</span>
+          </button>
+          <label className="inline-flex h-8 items-center gap-1 rounded-[8px] bg-[var(--pv-fill)] px-2 text-[11px] text-[var(--pv-text)]" title="Text color">
+            <input
+              type="color"
+              value={textColor}
+              disabled={!can('EDIT')}
+              onChange={(e) => {
+                setTextColor(e.target.value);
+                execEditorCommand('foreColor', e.target.value);
+              }}
+              aria-label="Text color"
+              className="h-5 w-6 cursor-pointer border-0 bg-transparent p-0"
+            />
+            <span>Text</span>
+          </label>
+          <button
+            type="button"
+            title="Highlight selected text"
+            disabled={!can('EDIT')}
+            onClick={() => execEditorCommand('hiliteColor', highlightColor)}
+            className="inline-flex h-8 items-center gap-1 rounded-[8px] bg-[var(--pv-fill)] px-2 text-[11px] font-medium text-[var(--pv-text)] disabled:opacity-40"
+          >
+            <span className="inline-block h-3 w-3 rounded-sm" style={{ backgroundColor: highlightColor }} />
+            <span>Highlight</span>
+          </button>
+          <input
+            type="color"
+            value={highlightColor}
+            onChange={(e) => setHighlightColor(e.target.value)}
+            aria-label="Highlight color"
+            className="h-7 w-6 cursor-pointer border-0 bg-transparent p-0"
+          />
+          {(
+            [
+              ['justifyLeft', AlignLeft, 'Align left'],
+              ['justifyCenter', AlignCenter, 'Align center'],
+              ['justifyRight', AlignRight, 'Align right'],
+              ['justifyFull', AlignJustify, 'Justify'],
+            ] as Array<[string, React.ComponentType<{ className?: string }>, string]>
+          ).map(([cmd, Icon, label]) => (
+            <button
+              key={cmd}
+              type="button"
+              title={label}
+              aria-label={label}
+              disabled={!can('EDIT')}
+              onClick={() => execEditorCommand(cmd)}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--pv-fill)] text-[var(--pv-text)] disabled:opacity-40"
+            >
+              <Icon className="h-3.5 w-3.5" />
+            </button>
+          ))}
+          <button
+            type="button"
+            title="Bulleted list"
+            aria-label="Bulleted list"
+            disabled={!can('EDIT')}
+            onClick={() => execEditorCommand('insertUnorderedList')}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--pv-fill)] text-[var(--pv-text)] disabled:opacity-40"
+          >
+            <List className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Numbered list"
+            aria-label="Numbered list"
+            disabled={!can('EDIT')}
+            onClick={() => execEditorCommand('insertOrderedList')}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--pv-fill)] text-[var(--pv-text)] disabled:opacity-40"
+          >
+            <ListOrdered className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Increase indent"
+            aria-label="Increase indent"
+            disabled={!can('EDIT')}
+            onClick={() => execEditorCommand('indent')}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--pv-fill)] text-[var(--pv-text)] disabled:opacity-40"
+          >
+            <IndentIncrease className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Decrease indent"
+            aria-label="Decrease indent"
+            disabled={!can('EDIT')}
+            onClick={() => execEditorCommand('outdent')}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--pv-fill)] text-[var(--pv-text)] disabled:opacity-40"
+          >
+            <IndentDecrease className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Insert 3x3 table"
+            disabled={!can('EDIT')}
+            onClick={() => insertEditorHtml(buildEditorTableHtml(3, 3))}
+            className="inline-flex h-8 items-center gap-1 rounded-[8px] bg-[var(--pv-fill)] px-2 text-[11px] font-medium text-[var(--pv-text)] disabled:opacity-40"
+          >
+            <Table2 className="h-3.5 w-3.5" />
+            <span>Table</span>
+          </button>
+          <select
+            aria-label="Editor font family"
+            disabled={!can('EDIT')}
+            onChange={(e) => {
+              if (e.target.value) execEditorCommand('fontName', e.target.value);
+              e.target.value = '';
+            }}
+            defaultValue=""
+            className="min-h-[32px] rounded-[8px] bg-[var(--pv-bg)] px-2 text-[11px] text-[var(--pv-text)] disabled:opacity-40"
+          >
+            <option value="">Font…</option>
+            <option value="Plus Jakarta Sans">Plus Jakarta Sans</option>
+            <option value="Noto Sans Devanagari">Noto Sans Devanagari</option>
+            <option value="Arial">Arial</option>
+            <option value="Times New Roman">Times New Roman</option>
+            <option value="Kruti Dev 010">Kruti Dev 010</option>
+          </select>
+          <select
+            aria-label="Editor font size"
+            disabled={!can('EDIT')}
+            onChange={(e) => {
+              if (e.target.value) execEditorCommand('fontSize', e.target.value);
+              e.target.value = '';
+            }}
+            defaultValue=""
+            className="min-h-[32px] rounded-[8px] bg-[var(--pv-bg)] px-2 text-[11px] text-[var(--pv-text)] disabled:opacity-40"
+          >
+            <option value="">Size…</option>
+            <option value="1">8 pt</option>
+            <option value="2">10 pt</option>
+            <option value="3">12 pt</option>
+            <option value="4">14 pt</option>
+            <option value="5">18 pt</option>
+            <option value="6">24 pt</option>
+            <option value="7">36 pt</option>
+          </select>
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[var(--pv-border)]/70 bg-[var(--pv-surface)] px-3 py-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <select
@@ -806,14 +1254,16 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
           </label>
         </div>
 
-        <textarea
-          value={bodyText}
-          disabled={!can('EDIT')}
-          onChange={(e) => handleTextChange(e.target.value)}
-          rows={14}
+        <div
+          key={`${doc.docId}-${editorInstance}`}
+          ref={editorRef}
+          contentEditable={can('EDIT')}
+          suppressContentEditableWarning
           spellCheck={false}
-          placeholder="Document text (Unicode Devanagari / English / Kruti Dev 010)…"
-          className={`${editorFont === 'MONO' ? 'font-mono-tabular' : 'font-devanagari'} w-full rounded-[16px] border border-[var(--pv-border)]/70 bg-[var(--pv-surface)] p-4 text-[15px] leading-relaxed text-[var(--pv-text)] outline-none focus:border-[var(--pv-primary)]`}
+          onInput={handleEditorInput}
+          data-placeholder="Document text (Unicode Devanagari / English / Kruti Dev 010)…"
+          className={`pv-editor-surface ${editorFont === 'MONO' ? 'font-mono-tabular' : 'font-devanagari'} min-h-[340px] w-full rounded-[16px] border border-[var(--pv-border)]/70 bg-[var(--pv-surface)] p-4 text-[15px] leading-relaxed text-[var(--pv-text)] focus:border-[var(--pv-primary)]`}
+          dangerouslySetInnerHTML={{ __html: loadedHtml }}
         />
 
         <div className="flex flex-wrap items-center justify-between gap-3">

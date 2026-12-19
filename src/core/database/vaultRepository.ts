@@ -42,7 +42,9 @@ import {
   type IntegrityCheckResult,
 } from '../storage/vaultFileStore';
 import { buildDefaultTemplates, detectFields } from '../../engines/builtInTemplates';
-import { generateDocxBytes, readDocxBytes } from '../../engines/docxEngine';
+import { docxModelToPlainText, generateDocxBytes, readDocxBytes } from '../../engines/docxEngine';
+import { htmlToDocxModel } from '../../engines/richDocEngine';
+import { extractPdfText } from '../../engines/pdfRenderEngine';
 import { generateRasterizedRedactedPdfBytes, generateTextPdfBytes, type NormalizedRedactionRect } from '../../engines/pdfEngine';
 import {
   parseCdrCsv,
@@ -360,6 +362,7 @@ export async function saveOcrCorrection(
   pageNo: number,
   correctedText: string,
   actor: string,
+  richHtml?: string | null,
 ): Promise<VaultDatabaseState> {
   const now = Date.now();
   const doc = state.documents.find((d) => d.docId === docId);
@@ -390,10 +393,10 @@ export async function saveOcrCorrection(
 
   const docOcrs = nextOcrs.filter((o) => o.docId === docId).sort((a, b) => a.pageNo - b.pageNo);
   const merged = docOcrs.map((o) => o.correctedText ?? o.rawText).join('\n\n');
-  const docxBytes = await generateDocxBytes({
-    title: doc.title,
-    paragraphs: merged.split('\n').map((line) => ({ text: line })),
-  });
+  const docxModel = richHtml
+    ? { ...htmlToDocxModel(richHtml, doc.title), headerText: doc.title }
+    : { title: doc.title, paragraphs: merged.split('\n').map((line) => ({ text: line })) };
+  const docxBytes = await generateDocxBytes(docxModel);
   const deriv = await writeDerivativeBlob(docId, doc.originalSha256, 'docx', docxBytes);
   const verId = newId('ver');
   const newVer: DocumentVersionEntity = {
@@ -406,6 +409,7 @@ export async function saveOcrCorrection(
     createdAt: now,
     action: 'OCR_CORRECTED_DOCX',
     textSnapshot: merged,
+    richHtml: richHtml ?? null,
     appVersion: '1.0',
   };
 
@@ -434,6 +438,7 @@ export async function createOrUpdateDocumentFromText(
     caseId: string | null;
     tags: string;
     actor: string;
+    richHtml?: string | null;
   },
 ): Promise<{ state: VaultDatabaseState; doc: DocumentEntity }> {
   const now = Date.now();
@@ -441,7 +446,11 @@ export async function createOrUpdateDocumentFromText(
     text: line,
     isHeading: idx === 0 && line.length < 80,
   }));
-  const docxBytes = await generateDocxBytes({ title: params.title, paragraphs });
+  const richHtml = params.richHtml ?? null;
+  const docxModel = richHtml
+    ? { ...htmlToDocxModel(richHtml, params.title), headerText: params.title }
+    : { title: params.title, paragraphs };
+  const docxBytes = await generateDocxBytes(docxModel);
 
   if (!params.existingDocId) {
     const docId = newId('doc');
@@ -457,6 +466,7 @@ export async function createOrUpdateDocumentFromText(
       createdAt: now,
       action: `CREATED_${params.type}`,
       textSnapshot: params.text,
+      richHtml,
       appVersion: '1.0',
     };
     const doc: DocumentEntity = {
@@ -499,6 +509,7 @@ export async function createOrUpdateDocumentFromText(
     createdAt: now,
     action: 'DOCX_EDIT',
     textSnapshot: params.text,
+    richHtml,
     appVersion: '1.0',
   };
   const updated: DocumentEntity = {
@@ -552,7 +563,12 @@ export async function exportDocumentBytes(
     mime = 'application/pdf';
   } else {
     const targetPath = currentVer?.filePath ?? doc.originalPath;
-    if (targetPath.endsWith('.docx.enc')) {
+    if (currentVer?.richHtml) {
+      bytes = await generateDocxBytes({
+        ...htmlToDocxModel(currentVer.richHtml, doc.title),
+        headerText: doc.title,
+      });
+    } else if (targetPath.endsWith('.docx.enc')) {
       bytes = await readVaultBlobBytes(targetPath);
     } else {
       const text = currentVer?.textSnapshot?.trim() ? currentVer.textSnapshot : doc.searchableText;
@@ -689,7 +705,14 @@ export async function importExternalFile(
   if (report.detectedKind === 'DOCX') {
     try {
       const model = await readDocxBytes(bytes, report.sanitizedFileName);
-      extractedText = model.paragraphs.map((p) => p.text).join('\n');
+      extractedText = docxModelToPlainText(model);
+    } catch {
+      extractedText = '';
+    }
+  } else if (report.detectedKind === 'PDF') {
+    try {
+      const pdfInfo = await extractPdfText(bytes);
+      extractedText = pdfInfo.text;
     } catch {
       extractedText = '';
     }

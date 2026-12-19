@@ -45,6 +45,7 @@ export interface DocumentVersionEntity {
   createdAt: number;
   action: string;
   textSnapshot: string;
+  richHtml?: string | null;
   appVersion: string;
 }
 

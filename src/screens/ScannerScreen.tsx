@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useVault } from '../context/VaultContext';
 import { OCR_LANGUAGE_OPTIONS, type OcrLanguageMode } from '../engines/ocrAndSpeechEngine';
+import { renderPdfToImages } from '../engines/pdfRenderEngine';
 import { describeMediaAccessError, getUserMediaWithTimeout } from '../core/device/permissions';
 import {
   DisclaimerBanner,
@@ -41,7 +42,6 @@ export const ScannerScreen: React.FC = () => {
     runOfflineOcr,
     exportSearchableScanPdf,
     saveScanSession,
-    enqueueImportFiles,
     navigate,
     can,
   } = useVault();
@@ -52,6 +52,7 @@ export const ScannerScreen: React.FC = () => {
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [pdfImporting, setPdfImporting] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -174,8 +175,28 @@ export const ScannerScreen: React.FC = () => {
               const images = files.filter((f) => !pdfs.includes(f));
               images.forEach((f) => void addScanFile(f));
               if (pdfs.length > 0) {
-                enqueueImportFiles(pdfs, 'ScannerPDF');
-                navigate({ name: 'incoming_share' });
+                setPdfImporting(true);
+                void (async () => {
+                  let added = 0;
+                  for (const pdf of pdfs) {
+                    try {
+                      const bytes = new Uint8Array(await pdf.arrayBuffer());
+                      const pages = await renderPdfToImages(bytes, { maxPages: 20, scale: 1.6, quality: 0.85 });
+                      pages.forEach((p) => {
+                        addScanDataUrl(p.dataUrl);
+                        added += 1;
+                      });
+                    } catch (err) {
+                      setCameraError(
+                        `Could not render '${pdf.name}': ${err instanceof Error ? err.message : 'unreadable PDF'}`,
+                      );
+                    }
+                  }
+                  setPdfImporting(false);
+                  if (added > 0) {
+                    setDocTitle((prev) => (prev.startsWith('Scanned Record') ? pdfs[0].name.replace(/\.pdf$/i, '') : prev));
+                  }
+                })();
               }
               e.target.value = '';
             }}
@@ -183,7 +204,7 @@ export const ScannerScreen: React.FC = () => {
         </div>
 
         <span className="font-mono-tabular text-xs text-[var(--pv-text-muted)]">
-          {scanPages.length} page(s)
+          {pdfImporting ? 'Importing PDF pages…' : `${scanPages.length} page(s)`}
         </span>
       </section>
 
@@ -287,7 +308,7 @@ export const ScannerScreen: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          title="Crop Borders (6%)"
+                          title="Auto Crop Page Edges"
                           onClick={(e) => {
                             e.stopPropagation();
                             void cropScanPage(pg.pageId);

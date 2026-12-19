@@ -148,6 +148,49 @@ export function splitCsvLine(line: string, delimiter = ','): string[] {
   return cells;
 }
 
+/**
+ * Converts a JSON array (or {records|data|rows: []}) of flat objects to CSV text
+ * so the same CDR/IPDR/tower normalization pipeline can process it.
+ */
+export function convertJsonRecordsToCsv(jsonText: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(jsonText);
+    let rows: unknown = parsed;
+    if (parsed && !Array.isArray(parsed) && typeof parsed === 'object') {
+      const obj = parsed as Record<string, unknown>;
+      rows = obj.records ?? obj.data ?? obj.rows ?? obj.items ?? null;
+    }
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    const first = rows[0];
+    if (!first || typeof first !== 'object' || Array.isArray(first)) return null;
+    const headers: string[] = [];
+    const seen = new Set<string>();
+    for (const row of rows as Array<Record<string, unknown>>) {
+      if (!row || typeof row !== 'object') continue;
+      for (const key of Object.keys(row)) {
+        if (!seen.has(key)) {
+          seen.add(key);
+          headers.push(key);
+        }
+      }
+    }
+    if (headers.length === 0) return null;
+    const esc = (v: unknown): string => {
+      if (v === null || v === undefined) return '';
+      const s = typeof v === 'object' ? JSON.stringify(v) : String(v);
+      return `"${s.replace(/"/g, '""')}"`;
+    };
+    const lines = [headers.map(esc).join(',')];
+    for (const row of rows as Array<Record<string, unknown>>) {
+      if (!row || typeof row !== 'object') continue;
+      lines.push(headers.map((h) => esc(row[h])).join(','));
+    }
+    return lines.join('\n');
+  } catch {
+    return null;
+  }
+}
+
 export function detectDelimiter(headerLine: string): string {
   const candidates = [',', ';', '\t', '|'];
   let best = ',';

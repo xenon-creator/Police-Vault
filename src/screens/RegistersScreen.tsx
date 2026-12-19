@@ -30,6 +30,7 @@ export const RegistersScreen: React.FC = () => {
 
   const [selectedRegId, setSelectedRegId] = useState<string>(db.registers[0]?.registerId ?? '');
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<'SERIAL_DESC' | 'SERIAL_ASC' | 'EDITED_DESC' | 'EDITED_ASC'>('SERIAL_DESC');
   const [showAddModal, setShowAddModal] = useState(false);
   const [formValues, setFormValues] = useState<Record<string, string>>({});
   const [editingRow, setEditingRow] = useState<RegisterRowEntity | null>(null);
@@ -68,8 +69,13 @@ export const RegistersScreen: React.FC = () => {
         if (!q) return true;
         return `${r.serialNo} ${r.valuesJson}`.toLowerCase().includes(q);
       })
-      .sort((a, b) => b.serialNo - a.serialNo);
-  }, [db.registerRows, activeReg, searchQuery]);
+      .sort((a, b) => {
+        if (sortBy === 'SERIAL_ASC') return a.serialNo - b.serialNo;
+        if (sortBy === 'EDITED_DESC') return b.editedAt - a.editedAt;
+        if (sortBy === 'EDITED_ASC') return a.editedAt - b.editedAt;
+        return b.serialNo - a.serialNo;
+      });
+  }, [db.registerRows, activeReg, searchQuery, sortBy]);
 
   const openAddModal = () => {
     const init: Record<string, string> = {};
@@ -250,11 +256,26 @@ export const RegistersScreen: React.FC = () => {
         />
       </div>
 
-      <IosSearchBar
-        value={searchQuery}
-        onChange={setSearchQuery}
-        placeholder={`Filter ${activeReg?.name ?? 'register'} rows by serial no or any column…`}
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-[200px] flex-1">
+          <IosSearchBar
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder={`Filter ${activeReg?.name ?? 'register'} rows by serial no or any column…`}
+          />
+        </div>
+        <select
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+          aria-label="Sort register rows"
+          className="min-h-[44px] rounded-[12px] border border-[var(--pv-border)] bg-[var(--pv-surface)] px-3 text-xs text-[var(--pv-text)]"
+        >
+          <option value="SERIAL_DESC">Serial: Newest first</option>
+          <option value="SERIAL_ASC">Serial: Oldest first</option>
+          <option value="EDITED_DESC">Edited: Latest first</option>
+          <option value="EDITED_ASC">Edited: Earliest first</option>
+        </select>
+      </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-[var(--pv-border)]/70 bg-[var(--pv-surface)] p-3.5">
         <div className="text-xs">
