@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { Camera, CheckCircle2, MapPin, Mic, ShieldAlert } from 'lucide-react';
 import {
   DEVICE_PERMISSION_META,
@@ -11,6 +12,9 @@ import {
 import { DisclaimerBanner, IosGroupedSection } from './VaultUi';
 
 const KINDS: DevicePermissionKind[] = ['camera', 'microphone', 'geolocation'];
+const PERMISSIONS_FOOTER = Capacitor.isNativePlatform()
+  ? 'Tap Allow here and accept the Android permission dialog. If a permission is blocked, open phone Settings > Apps > Police Vault > Permissions and set it to Allow.'
+  : 'Allow access here, or select the site icon in the browser address bar → Site settings. If this app is inside a preview frame, open it in its own tab.';
 
 const KIND_ICON: Record<DevicePermissionKind, React.ReactNode> = {
   camera: <Camera className="h-4 w-4" />,
@@ -70,7 +74,7 @@ export const DevicePermissionsCard: React.FC = () => {
 
       <IosGroupedSection
         header="Device Permissions (Camera, Microphone & Location)"
-        footer="Allow access here, or select the site icon in the browser address bar → Site settings. If this app is inside a preview frame, open it in its own tab."
+        footer={PERMISSIONS_FOOTER}
       >
         {KINDS.map((kind) => {
           const state = states[kind];

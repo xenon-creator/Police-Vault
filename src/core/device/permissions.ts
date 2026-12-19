@@ -1,3 +1,5 @@
+import { Capacitor } from '@capacitor/core';
+
 export type DevicePermissionKind = 'camera' | 'microphone' | 'geolocation';
 export type DevicePermissionState = 'granted' | 'denied' | 'prompt' | 'unsupported';
 
@@ -38,6 +40,12 @@ const FRAME_HINT =
   ' If this app is running inside a preview frame, open it in its own browser tab so the browser can ask for access.';
 
 export const PERMISSION_REQUEST_TIMEOUT_MS = 15000;
+// In the Android app, the native permission dialog stays open until the user answers it.
+const NATIVE_PERMISSION_REQUEST_TIMEOUT_MS = 120000;
+
+function permissionRequestTimeoutMs(): number {
+  return Capacitor.isNativePlatform() ? NATIVE_PERMISSION_REQUEST_TIMEOUT_MS : PERMISSION_REQUEST_TIMEOUT_MS;
+}
 
 // Permissions API can report a stale or wrong state in some browsers. Trust a real successful grant for this session.
 const sessionGranted = new Set<DevicePermissionKind>();
@@ -68,7 +76,7 @@ export function getUserMediaWithTimeout(
       const timeout = new Error('The browser did not answer the permission request.');
       timeout.name = 'PermissionPromptTimeoutError';
       reject(timeout);
-    }, PERMISSION_REQUEST_TIMEOUT_MS);
+    }, permissionRequestTimeoutMs());
     navigator.mediaDevices.getUserMedia(constraints).then(
       (stream) => {
         if (settled) {
@@ -116,7 +124,11 @@ export async function queryDevicePermission(kind: DevicePermissionKind): Promise
 export function describeMediaAccessError(err: unknown, kind: 'camera' | 'microphone'): string {
   const label = kind === 'camera' ? 'Camera' : 'Microphone';
   const name = err instanceof Error ? err.name : '';
+  const native = Capacitor.isNativePlatform();
   if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError') {
+    if (native) {
+      return `${label} permission was denied. Open phone Settings > Apps > Police Vault > Permissions, set ${label} to Allow, then try again.`;
+    }
     return `${label} permission was denied or blocked. Select the site icon in the browser address bar, open Site settings, set ${label} to Allow, then try again.${isEmbeddedFrame() ? FRAME_HINT : ''}`;
   }
   if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
@@ -132,6 +144,9 @@ export function describeMediaAccessError(err: unknown, kind: 'camera' | 'microph
     return `${label} access was interrupted. Try again.`;
   }
   if (name === 'PermissionPromptTimeoutError') {
+    if (native) {
+      return `The ${label.toLowerCase()} permission request was not answered. If a phone permission dialog is open, tap Allow, then try again.`;
+    }
     return `The browser did not answer the ${label.toLowerCase()} permission request. Look for a permission prompt in the browser, or select the site icon in the browser address bar, open Site settings, set ${label} to Allow, then try again.${isEmbeddedFrame() ? FRAME_HINT : ''}`;
   }
   if (err instanceof Error && err.message) {
@@ -142,6 +157,9 @@ export function describeMediaAccessError(err: unknown, kind: 'camera' | 'microph
 
 export function describeGeolocationError(err: GeolocationPositionError): string {
   if (err.code === 1) {
+    if (Capacitor.isNativePlatform()) {
+      return 'Location permission was denied. Open phone Settings > Apps > Police Vault > Permissions, set Location to Allow, then tap Check GPS again.';
+    }
     return `Location permission was denied. Select the site icon in the browser address bar, open Site settings, set Location to Allow, then tap Check GPS again.${isEmbeddedFrame() ? FRAME_HINT : ''}`;
   }
   if (err.code === 2) {
@@ -172,7 +190,7 @@ export async function requestDevicePermission(
             resolve({ ok: true, message: 'Location access allowed.' });
           },
           (err) => resolve({ ok: false, message: describeGeolocationError(err) }),
-          { enableHighAccuracy: true, timeout: 8000 },
+          { enableHighAccuracy: true, timeout: Capacitor.isNativePlatform() ? 60000 : 8000 },
         );
       });
     }
