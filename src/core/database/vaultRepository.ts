@@ -125,7 +125,8 @@ export function persistDatabaseState(state: VaultDatabaseState): void {
 function buildDefaultRegisters(): RegisterEntity[] {
   const now = Date.now();
   const defs: Array<[string, string, string, string[]]> = [
-    ['reg_inward_outward', 'Inward / Outward Register', 'INWARD_OUTWARD', ['Date', 'Direction', 'From / To', 'Subject', 'Ref No', 'Remarks']],
+    ['reg_inward_outward', 'Inward Register', 'INWARD', ['Date', 'Direction', 'From / To', 'Subject', 'Ref No', 'Remarks']],
+    ['reg_outward', 'Outward Register', 'OUTWARD', ['Date', 'Outward No', 'To', 'Subject', 'Ref No', 'Mode', 'Remarks']],
     ['reg_visitor', 'Visitor Register', 'VISITOR', ['Date & Time', 'Visitor Name', 'ID Ref', 'Purpose', 'Met Officer', 'Out Time']],
     ['reg_duty', 'Duty Roster Register', 'DUTY', ['Date', 'Shift', 'Officer', 'Post / Beat', 'Briefing Notes']],
     ['reg_movement', 'Movement Register', 'MOVEMENT', ['Date', 'Officer', 'Departure Time', 'Destination', 'Purpose', 'Return Time']],
@@ -153,6 +154,28 @@ export async function ensureSeededDatabase(state: VaultDatabaseState): Promise<V
   if (next.registers.length === 0) {
     next = { ...next, registers: buildDefaultRegisters() };
     changed = true;
+  } else if (!next.registers.some((r) => r.registerId === 'reg_outward')) {
+    // Migration: split the combined Inward / Outward register into two registers.
+    const now = Date.now();
+    const renamed = next.registers.map((r) =>
+      r.registerId === 'reg_inward_outward' && r.name === 'Inward / Outward Register'
+        ? { ...r, name: 'Inward Register' }
+        : r,
+    );
+    next = {
+      ...next,
+      registers: [
+        ...renamed,
+        {
+          registerId: 'reg_outward',
+          name: 'Outward Register',
+          type: 'OUTWARD',
+          columnsJson: JSON.stringify(['Date', 'Outward No', 'To', 'Subject', 'Ref No', 'Mode', 'Remarks']),
+          createdAt: now,
+        },
+      ],
+    };
+    changed = true;
   }
   if (!next.rbacUsers || next.rbacUsers.length === 0) {
     next = { ...next, rbacUsers: buildDefaultRbacUsers('Duty Officer', 'Station Unit-01') };
@@ -170,6 +193,37 @@ export async function ensureSeededDatabase(state: VaultDatabaseState): Promise<V
     persistDatabaseState(next);
   }
   return next;
+}
+
+const DEFAULT_OFFICER_NAME = 'Duty Officer';
+const DEFAULT_OFFICER_STATION = 'Station Unit-01';
+
+export function syncLocalOfficerProfile(
+  state: VaultDatabaseState,
+  officerName: string,
+  station: string,
+): VaultDatabaseState {
+  const cleanName = officerName.trim();
+  const cleanStation = station.trim();
+  // Placeholder defaults are not real profile data. Never copy them into RBAC users.
+  const usableName = cleanName && cleanName !== DEFAULT_OFFICER_NAME ? cleanName : '';
+  const usableStation =
+    cleanStation && cleanStation !== DEFAULT_OFFICER_STATION ? cleanStation : '';
+  if (!usableName && !usableStation) return state;
+  let changed = false;
+  const rbacUsers = (state.rbacUsers ?? []).map((u) => {
+    if (u.userId !== 'usr_primary_officer') return u;
+    // Only fill a blank or still-default field. Never overwrite a custom name or station.
+    const canReplaceName = !u.name.trim() || u.name === DEFAULT_OFFICER_NAME;
+    const canReplaceStation =
+      !u.station.trim() || u.station === DEFAULT_OFFICER_STATION;
+    const nextName = usableName && canReplaceName ? usableName : u.name;
+    const nextStation = usableStation && canReplaceStation ? usableStation : u.station;
+    if (nextName === u.name && nextStation === u.station) return u;
+    changed = true;
+    return { ...u, name: nextName, station: nextStation };
+  });
+  return changed ? { ...state, rbacUsers } : state;
 }
 
 export async function appendAudit(
@@ -1287,14 +1341,44 @@ export async function importEncryptedBackupArchive(
     }
     await verifyArchiveManifest(zip);
     const importedDb = JSON.parse(await dbEntry.async('string')) as Partial<VaultDatabaseState>;
-    let blobsRestored = 0;
+
+    // Verify every entry against the SHA-256 manifest before importing anything.
+    const manifestText = await manifestEntry.async('string');
+    const manifestHashes = new Map<string, string>();
+    for (const line of manifestText.split(/\r?\n/)) {
+      const [entryPath, sha] = line.split('|');
+      if (entryPath && sha) manifestHashes.set(entryPath, sha);
+    }
+    const mismatches: string[] = [];
+    const checkManifest = async (entryPath: string, bytes: Uint8Array) => {
+      const expected = manifestHashes.get(entryPath);
+      if (!expected) {
+        mismatches.push(`${entryPath} (missing from manifest)`);
+        return;
+      }
+      const actual = await sha256Bytes(bytes);
+      if (actual !== expected) mismatches.push(entryPath);
+    };
+    await checkManifest('vault_db.json', await dbEntry.async('uint8array'));
+    const stagedBlobs: Array<{ relPath: string; encBytes: Uint8Array }> = [];
     for (const [entryPath, fileObj] of Object.entries(zip.files)) {
       if (!fileObj.dir && entryPath.startsWith('files/')) {
         const relPath = entryPath.slice('files/'.length);
         const encBytes = await fileObj.async('uint8array');
-        await restoreEncryptedBlob(relPath, encBytes);
-        blobsRestored += 1;
+        await checkManifest(relPath, encBytes);
+        stagedBlobs.push({ relPath, encBytes });
       }
+    }
+    if (mismatches.length > 0) {
+      throw new Error(
+        `Integrity check failed for ${mismatches.length} entry(ies): ${mismatches.slice(0, 3).join(', ')}`,
+      );
+    }
+
+    let blobsRestored = 0;
+    for (const { relPath, encBytes } of stagedBlobs) {
+      await restoreEncryptedBlob(relPath, encBytes);
+      blobsRestored += 1;
     }
 
     const mergeById = <T>(existing: T[], incoming: T[] | undefined, keyFn: (x: T) => string): T[] => {

@@ -85,6 +85,10 @@ export async function configurePin(
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const digest = await hashPin(pin, salt);
   const current = loadSecuritySettings();
+  const nextName = officerName.trim() || current.officerDisplayName;
+  const nextStation = station.trim() || current.officerStation;
+  const refreshLetterhead =
+    !current.letterheadStation || current.letterheadStation.startsWith('Station Unit-01');
   const updated: SecuritySettings = {
     ...current,
     isPinConfigured: true,
@@ -93,8 +97,11 @@ export async function configurePin(
     biometricEnabled: enableBiometric,
     failedAttempts: 0,
     lockedUntilElapsedMs: 0,
-    officerDisplayName: officerName.trim() || current.officerDisplayName,
-    officerStation: station.trim() || current.officerStation,
+    officerDisplayName: nextName,
+    officerStation: nextStation,
+    letterheadStation: refreshLetterhead
+      ? `${nextStation} · Official Police Correspondence`
+      : current.letterheadStation,
   };
   return saveSecuritySettings(updated);
 }

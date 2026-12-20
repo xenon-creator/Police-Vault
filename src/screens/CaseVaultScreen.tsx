@@ -59,6 +59,7 @@ export const CaseVaultScreen: React.FC = () => {
   const [linkingCaseId, setLinkingCaseId] = useState<string | null>(null);
   const [selectedDocId, setSelectedDocId] = useState<string>('');
   const [verifyOutcomes, setVerifyOutcomes] = useState<Record<string, IntegrityCheckResult>>({});
+  const [evidenceCaseId, setEvidenceCaseId] = useState<string>(db.cases[0]?.caseId ?? 'NONE');
   const evidenceFileRef = useRef<HTMLInputElement | null>(null);
 
   const canCreate = can('CREATE');
@@ -241,7 +242,9 @@ export const CaseVaultScreen: React.FC = () => {
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
-                if (file) void importEvidence(file, db.cases[0]?.caseId ?? null);
+                if (file) {
+                  void importEvidence(file, evidenceCaseId === 'NONE' ? null : evidenceCaseId);
+                }
                 e.target.value = '';
               }}
             />
@@ -348,6 +351,26 @@ export const CaseVaultScreen: React.FC = () => {
         </div>
       ) : (
         <div className="space-y-4">
+          <IosGroupedSection header="Link Incoming Evidence to Case">
+            <div className="px-4 py-3 text-xs">
+              <label className="block text-[11px] font-medium text-[var(--pv-text-muted)]">
+                Case / CR reference for files imported with the button above
+              </label>
+              <select
+                value={evidenceCaseId}
+                onChange={(e) => setEvidenceCaseId(e.target.value)}
+                aria-label="Evidence case link"
+                className="mt-1 min-h-[40px] w-full rounded-[10px] border border-[var(--pv-border)] bg-[var(--pv-bg)] px-3 text-xs text-[var(--pv-text)]"
+              >
+                <option value="NONE">Unassigned evidence (no case)</option>
+                {db.cases.map((c) => (
+                  <option key={c.caseId} value={c.caseId}>
+                    {c.crNo} — {c.station}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </IosGroupedSection>
           <DisclaimerBanner
             tone="warning"
             title="Rule R7 Evidence Integrity Notice"

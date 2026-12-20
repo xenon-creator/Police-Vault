@@ -527,9 +527,14 @@ export function analyzeCdr(rows: CdrNormalizedRow[], highFreqThreshold = 5): Cdr
       return {
         number: num,
         totalCalls: list.length,
-        incomingCount: list.filter((x) => x.callType.includes('IN')).length,
-        outgoingCount: list.filter((x) => x.callType.includes('OUT')).length,
-        missedCount: list.filter((x) => x.callType.includes('MISSED') || x.durationSec === 0).length,
+        incomingCount: list.filter((x) => x.callType.startsWith('IN')).length,
+        outgoingCount: list.filter((x) => x.callType.startsWith('OUT')).length,
+        missedCount: list.filter(
+          (x) =>
+            x.callType.includes('MISS') ||
+            x.callType.includes('MTC') ||
+            x.durationSec === 0,
+        ).length,
         totalDurationSec: list.reduce((acc, x) => acc + x.durationSec, 0),
         firstInteractionMs: times.length > 0 ? Math.min(...times) : null,
         lastInteractionMs: times.length > 0 ? Math.max(...times) : null,

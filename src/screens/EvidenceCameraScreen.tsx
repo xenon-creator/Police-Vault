@@ -35,6 +35,7 @@ export const EvidenceCameraScreen: React.FC = () => {
   const [selectedCaseId, setSelectedCaseId] = useState<string>('');
   const [landmarkNote, setLandmarkNote] = useState('');
   const [incidentNotes, setIncidentNotes] = useState('');
+  const [verifyOverrideReason, setVerifyOverrideReason] = useState('');
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -140,13 +141,19 @@ export const EvidenceCameraScreen: React.FC = () => {
       postStatus('Active role does not permit creating evidence captures.');
       return;
     }
-    if (locMode === 'VERIFIED_25M' && (!gpsFix || gpsFix.accuracyM > 25)) {
-      postStatus('Verified Fix (<=25m) requires an active GPS fix <= 25m, or switch mode.');
+    const needsVerifiedOverride = locMode === 'VERIFIED_25M' && (!gpsFix || gpsFix.accuracyM > 25);
+    if (needsVerifiedOverride && verifyOverrideReason.trim().length < 5) {
+      postStatus(
+        'Verified Fix needs GPS accuracy <= 25m. Or write a reason below to override the check.',
+      );
       return;
     }
     setBusy(true);
     try {
       const useLoc = locMode !== 'NO_LOCATION' && gpsFix !== null;
+      const mergedNotes = needsVerifiedOverride
+        ? `${incidentNotes.trim()} [GPS override reason: ${verifyOverrideReason.trim()}]`.trim()
+        : incidentNotes;
       await captureEvidence({
         imageDataUrl: dataUrl,
         lat: useLoc ? gpsFix.lat : null,
@@ -160,10 +167,11 @@ export const EvidenceCameraScreen: React.FC = () => {
               : 'UNAVAILABLE_AT_CAPTURE',
         isMockLocation: false,
         manualLandmarkNote: landmarkNote,
-        notes: incidentNotes,
+        notes: mergedNotes,
         caseId: selectedCaseId || null,
       });
       setIncidentNotes('');
+      setVerifyOverrideReason('');
       setTab('GALLERY');
     } finally {
       setBusy(false);
@@ -427,6 +435,20 @@ export const EvidenceCameraScreen: React.FC = () => {
                   onChange={(v) => setLocMode(v as CaptureLocationMode)}
                   ariaLabel="Capture location mode"
                 />
+                {locMode === 'VERIFIED_25M' && (
+                  <div className="mt-3">
+                    <label className="block text-[11px] font-medium text-[var(--pv-text-muted)]">
+                      Override Reason (required when GPS accuracy is worse than 25m)
+                    </label>
+                    <input
+                      type="text"
+                      value={verifyOverrideReason}
+                      onChange={(e) => setVerifyOverrideReason(e.target.value)}
+                      placeholder="e.g. Dense urban canyon, no clear sky view at scene"
+                      className="mt-0.5 min-h-[34px] w-full rounded-[8px] border border-[var(--pv-border)] bg-[var(--pv-bg)] px-2.5 text-xs text-[var(--pv-text)] outline-none"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="px-4 py-2.5">

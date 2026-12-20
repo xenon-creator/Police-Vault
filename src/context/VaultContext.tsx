@@ -42,6 +42,7 @@ import {
   saveScannedDocument,
   secureDeleteDocument,
   setDocumentFolder,
+  syncLocalOfficerProfile,
   toggleCaseLegalHold,
   toggleDocumentFavorite,
   updateRbacPolicy,
@@ -280,7 +281,27 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   useEffect(() => {
     void (async () => {
-      const seeded = await ensureSeededDatabase(loadDatabaseState());
+      const currentSettings = loadSecuritySettings();
+      if (
+        currentSettings.isPinConfigured &&
+        currentSettings.letterheadStation?.startsWith('Station Unit-01')
+      ) {
+        setSettings(
+          saveSecuritySettings({
+            ...currentSettings,
+            letterheadStation: `${currentSettings.officerStation} · Official Police Correspondence`,
+          }),
+        );
+      }
+      const seededBase = await ensureSeededDatabase(loadDatabaseState());
+      const seeded = syncLocalOfficerProfile(
+        seededBase,
+        currentSettings.officerDisplayName,
+        currentSettings.officerStation,
+      );
+      if (seeded !== seededBase) {
+        persistDatabaseState(seeded);
+      }
       setDb(seeded);
       if (seeded.forensicDatasets.length > 0) {
         analyzeForensicDatasetWithDb(seeded);
@@ -427,14 +448,13 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setSettings(nextSettings);
         setIsUnlocked(true);
         setLockError(null);
-        const baseDb = dbRef.current;
-        const syncedUsers = (baseDb.rbacUsers ?? []).map((u) =>
-          u.userId === 'usr_primary_officer'
-            ? { ...u, name: nextSettings.officerDisplayName, station: nextSettings.officerStation }
-            : u,
+        const syncedDb = syncLocalOfficerProfile(
+          dbRef.current,
+          nextSettings.officerDisplayName,
+          nextSettings.officerStation,
         );
         const nextDb = await appendAudit(
-          { ...baseDb, rbacUsers: syncedUsers },
+          syncedDb,
           nextSettings.officerDisplayName,
           'LOGIN',
           'vault_lock',

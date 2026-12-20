@@ -86,8 +86,8 @@ export const MoreHubScreen: React.FC = () => {
       visible: true,
     },
     {
-      title: 'Station Registers (7)',
-      subtitle: 'Inward, Visitor, Duty, Movement, Property & Dispatch',
+      title: 'Station Registers (8)',
+      subtitle: 'Inward, Outward, Visitor, Duty, Movement, Property, Dispatch & Pending',
       icon: <BookOpen className="h-4 w-4" />,
       iconBg: 'bg-[var(--pv-blue)]/18 text-[var(--pv-blue)]',
       route: { name: 'registers' },
