@@ -110,7 +110,8 @@ function styleFromElement(el: Element, inherited: StyleInherit): StyleInherit {
         const hex = normalizeHex(val);
         if (hex) next.color = hex;
       } else if (prop === 'background-color' || prop === 'background') {
-        const hex = normalizeHex(val.split(' ')[0]);
+        // Values such as rgb(255, 229, 138) contain spaces; parse the whole value first.
+        const hex = normalizeHex(rawVal) ?? normalizeHex(val.split(/\s+(?!=)/)[0]);
         if (hex && hex !== 'ffffff') next.highlight = hex;
       } else if (prop === 'font-weight') {
         if (val === 'bold' || val === 'bolder' || Number(val) >= 600) next.bold = true;
@@ -227,21 +228,25 @@ function parseParagraphElement(el: Element, blocks: DocxBlock[], listType?: List
   }
   if ((tag === 'UL' || tag === 'OL') && !listType) {
     const lt: ListType = tag === 'OL' ? 'NUMBER' : 'BULLET';
+    const listIndent = Math.min(3, indentExtra + indentFromElement(el));
     for (const child of Array.from(el.children)) {
       if (child.tagName.toUpperCase() === 'LI') {
-        parseLi(child, blocks, lt, indentExtra);
+        parseLi(child, blocks, lt, listIndent);
       }
     }
     return;
   }
+  // Inline formatting set on the block itself (for example a coloured div or a
+  // bold paragraph style) applies to all runs inside it.
+  const baseStyle = tag === 'LI' ? {} : styleFromElement(el, {});
   const rawRuns: DocxRun[] = [];
   for (const child of Array.from(el.childNodes)) {
-    collectRuns(child, {}, rawRuns);
+    collectRuns(child, baseStyle, rawRuns);
   }
   const { runs, text } = normalizeRuns(rawRuns);
   const isHeading = /^H[1-4]$/.test(tag);
   const align = alignFromElement(el);
-  const indentLevel = indentExtra + indentFromElement(el);
+  const indentLevel = Math.min(3, indentExtra + indentFromElement(el));
   if (!text.trim() && runs.length === 0) {
     blocks.push({ kind: 'paragraph', paragraph: { text: '' } });
     return;
@@ -273,9 +278,10 @@ function parseLi(li: Element, blocks: DocxBlock[], listType: ListType, indentExt
     }
     inlineContainer = clone;
   }
+  const liStyle = styleFromElement(li, {});
   const rawRuns: DocxRun[] = [];
   for (const child of Array.from(inlineContainer.childNodes)) {
-    collectRuns(child, {}, rawRuns);
+    collectRuns(child, liStyle, rawRuns);
   }
   const { runs, text } = normalizeRuns(rawRuns);
   if (text.trim()) {
@@ -300,19 +306,27 @@ function parseLi(li: Element, blocks: DocxBlock[], listType: ListType, indentExt
 
 function parseTable(el: Element): DocxTable {
   const rows: string[][] = [];
+  let headerRow = false;
+  let rowIndex = 0;
   for (const tr of Array.from(el.querySelectorAll('tr'))) {
     const cells: string[] = [];
+    let allHeaderCells = true;
     for (const cell of Array.from(tr.children)) {
       const tag = cell.tagName.toUpperCase();
       if (tag !== 'TD' && tag !== 'TH') continue;
+      if (tag !== 'TH') allHeaderCells = false;
       cells.push((cell.textContent ?? '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim());
     }
-    if (cells.length > 0) rows.push(cells);
+    if (cells.length > 0) {
+      if (rowIndex === 0 && allHeaderCells) headerRow = true;
+      rows.push(cells);
+      rowIndex += 1;
+    }
   }
-  return { rows };
+  return headerRow ? { rows, headerRow: true } : { rows };
 }
 
-function walkBlocks(container: Node, blocks: DocxBlock[]): void {
+function walkBlocks(container: Node, blocks: DocxBlock[], inheritedIndent = 0): void {
   let looseText = '';
   const flushLoose = () => {
     if (looseText.replace(/\u00a0/g, ' ').trim()) {
@@ -334,12 +348,14 @@ function walkBlocks(container: Node, blocks: DocxBlock[]): void {
       const table = parseTable(el);
       if (table.rows.length > 0) blocks.push({ kind: 'table', table });
     } else if (tag === 'UL' || tag === 'OL') {
-      parseParagraphElement(el, blocks);
+      parseParagraphElement(el, blocks, undefined, inheritedIndent);
     } else if (BLOCK_TAGS.has(tag)) {
       if (hasBlockChild(el)) {
-        walkBlocks(el, blocks);
+        // Wrapper blocks (blockquote / indented div) carry their indent down.
+        const nextIndent = Math.min(3, inheritedIndent + indentFromElement(el));
+        walkBlocks(el, blocks, nextIndent);
       } else {
-        parseParagraphElement(el, blocks);
+        parseParagraphElement(el, blocks, undefined, inheritedIndent);
       }
     } else {
       // Inline element at top level: treat as paragraph content
@@ -414,6 +430,172 @@ export function plainTextToEditorHtml(text: string): string {
   }
   closeList();
   return out.join('');
+}
+
+function runStyleToCss(run: DocxRun): string {
+  const css: string[] = [];
+  if (run.bold) css.push('font-weight:700');
+  if (run.italic) css.push('font-style:italic');
+  if (run.underline) css.push('text-decoration:underline');
+  const color = run.color ? normalizeHex(`#${run.color.replace('#', '')}`) : undefined;
+  if (color) css.push(`color:#${color}`);
+  const highlight = run.highlight ? normalizeHex(`#${run.highlight.replace('#', '')}`) : undefined;
+  if (highlight && highlight !== 'ffffff') css.push(`background-color:#${highlight}`);
+  if (run.fontFamily) css.push(`font-family:'${run.fontFamily.replace(/'/g, '')}'`);
+  if (run.fontSizePt && Number.isFinite(run.fontSizePt)) css.push(`font-size:${run.fontSizePt}pt`);
+  return css.join(';');
+}
+
+function runsToEditorHtml(runs: DocxRun[] | undefined, fallbackText: string, fallbackBold?: boolean, fallbackItalic?: boolean): string {
+  const list: DocxRun[] =
+    runs && runs.length > 0 ? runs : [{ text: fallbackText, bold: fallbackBold, italic: fallbackItalic }];
+  return list
+    .map((run) => {
+      const pieces = (run.text ?? '')
+        .split('\n')
+        .map((part) => escapeHtml(part))
+        .join('<br>');
+      if (!pieces) return '';
+      const css = runStyleToCss(run);
+      return css ? `<span style="${css}">${pieces}</span>` : pieces;
+    })
+    .join('');
+}
+
+/**
+ * Converts a parsed DOCX model back into editor HTML so bold, italic,
+ * underline, colour, highlight, font, size, headings, lists, alignment,
+ * indents, page breaks and tables stay the same after loading or saving.
+ */
+export function docxModelToEditorHtml(model: DocxDocumentModel): string {
+  const blocks: DocxBlock[] =
+    model.blocks && model.blocks.length > 0
+      ? model.blocks
+      : [
+          ...model.paragraphs.map((paragraph) => ({ kind: 'paragraph' as const, paragraph })),
+          ...(model.tables ?? []).map((table) => ({ kind: 'table' as const, table })),
+        ];
+  const html: string[] = [];
+  let openList: { type: ListType; items: string[] } | null = null;
+  const flushList = () => {
+    if (!openList) return;
+    const tag = openList.type === 'NUMBER' ? 'ol' : 'ul';
+    html.push(`<${tag}>${openList.items.join('')}</${tag}>`);
+    openList = null;
+  };
+
+  for (const block of blocks) {
+    if (block.kind === 'table') {
+      flushList();
+      const rows = block.table.rows
+        .map((row, rowIdx) => {
+          const cellTag = block.table.headerRow && rowIdx === 0 ? 'th' : 'td';
+          return `<tr>${row.map((cell) => `<${cellTag}>${escapeHtml(cell)}</${cellTag}>`).join('')}</tr>`;
+        })
+        .join('');
+      html.push(
+        `<table class="pv-editor-table" border="1" cellpadding="4" style="border-collapse:collapse;width:100%;margin:6px 0">${rows}</table><div><br></div>`,
+      );
+      continue;
+    }
+    const p = block.paragraph;
+    if (p.text === '---PAGE_BREAK---') {
+      flushList();
+      html.push('<hr class="pv-page-break" data-pv-page-break="true"><div><br></div>');
+      continue;
+    }
+    if (p.listType) {
+      if (openList && openList.type !== p.listType) flushList();
+      if (!openList) openList = { type: p.listType, items: [] };
+      const indentAttr = p.indentLevel ? ` style="margin-left:${p.indentLevel * 40}px"` : '';
+      openList.items.push(`<li${indentAttr}>${runsToEditorHtml(p.runs, p.text, p.bold, p.italic)}</li>`);
+      continue;
+    }
+    flushList();
+    const textHtml = runsToEditorHtml(p.runs, p.text, p.bold, p.italic);
+    if (!textHtml.replace(/<br>/g, '').trim()) {
+      html.push('<div><br></div>');
+      continue;
+    }
+    const css: string[] = [];
+    if (p.align === 'CENTER') css.push('text-align:center');
+    else if (p.align === 'RIGHT') css.push('text-align:right');
+    else if (p.align === 'JUSTIFY') css.push('text-align:justify');
+    if (p.indentLevel) css.push(`margin-left:${p.indentLevel * 40}px`);
+    if (p.pageBreakBefore) html.push('<hr class="pv-page-break" data-pv-page-break="true">');
+    const styleAttr = css.length > 0 ? ` style="${css.join(';')}"` : '';
+    const tag = p.isHeading ? 'h2' : 'div';
+    html.push(`<${tag}${styleAttr}>${textHtml}</${tag}>`);
+  }
+  flushList();
+  return html.join('');
+}
+
+/**
+ * Replace text across the editor while keeping every text node's formatting.
+ * A match that spans several formatted nodes is merged into the first node.
+ */
+export function replaceTextInElementPreservingFormat(root: HTMLElement, query: string, replacement: string): number {
+  if (!query) return 0;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  let node = walker.nextNode();
+  while (node) {
+    nodes.push(node as Text);
+    node = walker.nextNode();
+  }
+  let full = '';
+  const spans: Array<{ node: Text; start: number; end: number }> = [];
+  for (const textNode of nodes) {
+    const value = textNode.nodeValue ?? '';
+    spans.push({ node: textNode, start: full.length, end: full.length + value.length });
+    full += value;
+  }
+  const matches: Array<{ start: number; end: number }> = [];
+  let from = 0;
+  for (;;) {
+    const idx = full.indexOf(query, from);
+    if (idx < 0) break;
+    matches.push({ start: idx, end: idx + query.length });
+    from = idx + query.length;
+  }
+  if (matches.length === 0) return 0;
+  for (let m = matches.length - 1; m >= 0; m--) {
+    const { start, end } = matches[m];
+    let inserted = false;
+    for (const span of spans) {
+      if (span.end <= start || span.start >= end) continue;
+      const value = span.node.nodeValue ?? '';
+      const localStart = Math.max(start, span.start) - span.start;
+      const localEnd = Math.min(end, span.end) - span.start;
+      if (!inserted) {
+        span.node.nodeValue = value.slice(0, localStart) + replacement + value.slice(localEnd);
+        inserted = true;
+      } else {
+        span.node.nodeValue = value.slice(0, localStart) + value.slice(localEnd);
+      }
+    }
+  }
+  return matches.length;
+}
+
+/**
+ * Applies a text transform (for example Kruti Dev conversion) to every text
+ * node so headings, sizes, colours, lists and tables keep their format.
+ */
+export function transformEditorTextPreservingFormat(root: HTMLElement, transform: (text: string) => string): void {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  let node = walker.nextNode();
+  while (node) {
+    nodes.push(node as Text);
+    node = walker.nextNode();
+  }
+  for (const textNode of nodes) {
+    const value = textNode.nodeValue ?? '';
+    if (!value.trim()) continue;
+    textNode.nodeValue = transform(value);
+  }
 }
 
 /**

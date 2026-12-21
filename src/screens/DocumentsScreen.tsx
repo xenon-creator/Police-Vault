@@ -43,9 +43,12 @@ import { readVaultBlobBytes, triggerBrowserDownload, type IntegrityCheckResult }
 import { docxModelToPlainText, readDocxBytes } from '../engines/docxEngine';
 import {
   buildEditorTableHtml,
+  docxModelToEditorHtml,
   editorElementToPlainText,
   escapeHtml,
   plainTextToEditorHtml,
+  replaceTextInElementPreservingFormat,
+  transformEditorTextPreservingFormat,
 } from '../engines/richDocEngine';
 import { extractPdfText, renderPdfToImages } from '../engines/pdfRenderEngine';
 import { bytesToDataUrl } from '../engines/ocrAndSpeechEngine';
@@ -145,7 +148,7 @@ export const DocumentsScreen: React.FC = () => {
           type="button"
           onClick={() => void handleNewDraft()}
           disabled={creating || !can('CREATE')}
-          className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[#090B0F] disabled:opacity-50"
+          className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[var(--pv-on-primary)] disabled:opacity-50"
         >
           <Plus className="h-4 w-4" />
           <span>{creating ? 'Creating…' : 'New Draft'}</span>
@@ -162,7 +165,7 @@ export const DocumentsScreen: React.FC = () => {
               type="button"
               disabled={!can('CREATE')}
               onClick={() => void handleNewDraft()}
-              className="ios-press min-h-[44px] rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F] disabled:opacity-40"
+              className="ios-press min-h-[44px] rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)] disabled:opacity-40"
             >
               Create New Draft
             </button>
@@ -311,6 +314,7 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
     void (async () => {
       let loaded = '';
       let loadedRich: string | null = null;
+      let loadedDocxHtml: string | null = null;
       // Redacted export entries are derivatives only and must not replace the editable text.
       const editableVersions = versions.filter((v) => v.action !== 'REDACTED_RASTER_PDF');
       const latestRich = editableVersions.find((v) => v.richHtml);
@@ -324,6 +328,8 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
             const bytes = await readVaultBlobBytes(latestDocx.filePath);
             const model = await readDocxBytes(bytes, doc.title);
             loaded = docxModelToPlainText(model);
+            // Keep bold/italic/colour/headings/lists/tables when a DOCX is opened.
+            loadedDocxHtml = docxModelToEditorHtml(model);
           } catch {
             loaded = latestDocx.textSnapshot || '';
           }
@@ -336,7 +342,7 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
         loaded = editableVersions[0]?.textSnapshot || doc.searchableText || '';
       }
       if (!cancelled) {
-        const html = loadedRich ?? plainTextToEditorHtml(loaded);
+        const html = loadedRich ?? loadedDocxHtml ?? plainTextToEditorHtml(loaded);
         setLoadedHtml(html);
         lastHtmlRef.current = html;
         setBodyText(loaded);
@@ -696,33 +702,24 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
   const handleReplaceAll = () => {
     if (!findQuery) return;
     const el = editorRef.current;
-    if (el) {
-      // Replace inside each text node so headings, styles, lists and tables stay intact.
-      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-      const nodes: Text[] = [];
-      let node = walker.nextNode();
-      while (node) {
-        nodes.push(node as Text);
-        node = walker.nextNode();
-      }
-      let replaced = 0;
-      for (const textNode of nodes) {
-        const value = textNode.nodeValue ?? '';
-        if (!value.includes(findQuery)) continue;
-        const parts = value.split(findQuery);
-        replaced += parts.length - 1;
-        textNode.nodeValue = parts.join(replaceWith);
-      }
-      if (replaced > 0) {
-        handleEditorInput();
-        postStatus(`Replaced ${replaced} occurrence(s) of "${findQuery}".`);
-        return;
-      }
+    if (!el) return;
+    // Replace across formatted text nodes so headings, styles, lists and tables stay intact.
+    const replaced = replaceTextInElementPreservingFormat(el, findQuery, replaceWith);
+    if (replaced > 0) {
+      handleEditorInput();
+      postStatus(`Replaced ${replaced} occurrence(s) of "${findQuery}".`);
+    } else {
+      postStatus(`No occurrences of "${findQuery}" found.`);
     }
-    // Fallback for matches split across formatted nodes.
-    const updated = bodyText.split(findQuery).join(replaceWith);
-    handleTextChange(updated);
-    postStatus(`Replaced occurrences of "${findQuery}" (plain text).`);
+  };
+
+  const buildExportDraft = () => {
+    if (!doc) return null;
+    const html = editorRef.current?.innerHTML ?? '';
+    const titleChanged = title.trim() !== doc.title;
+    const edited = html !== loadedHtml || titleChanged;
+    if (!edited) return null;
+    return { title: title.trim() || doc.title, text: bodyText, richHtml: html || null };
   };
 
   return (
@@ -932,7 +929,7 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
           <button
             type="button"
             onClick={handleReplaceAll}
-            className="min-h-[38px] rounded-[10px] bg-[var(--pv-primary)] px-3.5 text-xs font-semibold text-[#090B0F]"
+            className="min-h-[38px] rounded-[10px] bg-[var(--pv-primary-fill)] px-3.5 text-xs font-semibold text-[var(--pv-on-primary)]"
           >
             Replace All
           </button>
@@ -1352,7 +1349,7 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
             <button
               type="button"
               disabled={!can('EXPORT')}
-              onClick={() => void exportDoc(doc.docId, false)}
+              onClick={() => void exportDoc(doc.docId, false, buildExportDraft())}
               className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-fill)] px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-[var(--pv-text)] disabled:opacity-40"
             >
               <Download className="h-3.5 w-3.5" />
@@ -1362,7 +1359,7 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
             <button
               type="button"
               disabled={!can('EXPORT')}
-              onClick={() => void exportDoc(doc.docId, true)}
+              onClick={() => void exportDoc(doc.docId, true, buildExportDraft())}
               className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-fill)] px-3.5 py-2 text-xs font-semibold whitespace-nowrap text-[var(--pv-text)] disabled:opacity-40"
             >
               <Download className="h-3.5 w-3.5" />
@@ -1373,7 +1370,7 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
               type="button"
               onClick={() => void handleSaveVersion()}
               disabled={saving || !can('EDIT')}
-              className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[#090B0F] disabled:opacity-50"
+              className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[var(--pv-on-primary)] disabled:opacity-50"
             >
               <Save className="h-3.5 w-3.5" />
               <span>{saving ? 'Saving…' : 'Save Version'}</span>
@@ -1437,7 +1434,7 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
                 setShowTableModal(false);
                 insertEditorHtml(buildEditorTableHtml(rows, cols));
               }}
-              className="min-h-[42px] rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+              className="min-h-[42px] rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)]"
             >
               Insert Table
             </button>
@@ -1504,7 +1501,7 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
                 const ab = await res.arrayBuffer();
                 triggerBrowserDownload(new Uint8Array(ab), `${doc.docId}_qr.png`, 'image/png');
               }}
-              className="min-h-[42px] rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+              className="min-h-[42px] rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)]"
             >
               Download QR PNG
             </button>
@@ -1535,7 +1532,7 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
                 setShowDeleteModal(false);
                 if (res.deleted) goBack();
               }}
-              className="min-h-[42px] rounded-[12px] bg-[var(--pv-crimson)] px-4 py-2 text-xs font-semibold text-white disabled:opacity-40"
+              className="min-h-[42px] rounded-[12px] bg-[var(--pv-danger-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-danger)] disabled:opacity-40"
             >
               Confirm Secure Delete
             </button>
@@ -1591,10 +1588,15 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
             <button
               type="button"
               onClick={() => {
-                handleTextChange(krutiReport.output);
+                const el = editorRef.current;
+                if (el) {
+                  const transform = krutiDirection === 'U2K' ? unicodeToKrutiDev : krutiDevToUnicode;
+                  transformEditorTextPreservingFormat(el, (text) => transform(text).output);
+                  handleEditorInput();
+                }
                 setShowKruti(false);
               }}
-              className="min-h-[44px] rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+              className="min-h-[44px] rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)]"
             >
               Apply Text
             </button>
@@ -1728,12 +1730,16 @@ export const DocumentEditorScreen: React.FC<{ docId: string | null }> = ({ docId
               onClick={() => {
                 const top = Math.min(redactTop, redactBottom - 0.03);
                 const bottom = Math.max(redactBottom, top + 0.03);
-                void exportRedactedDocPdf(doc.docId, title || doc.title, bodyText, [
-                  { pageIndex: 0, left: 0.05, top, right: 0.95, bottom },
-                ]);
+                void exportRedactedDocPdf(
+                  doc.docId,
+                  title || doc.title,
+                  bodyText,
+                  [{ pageIndex: 0, left: 0.05, top, right: 0.95, bottom }],
+                  editorRef.current?.innerHTML ?? null,
+                );
                 setShowRedact(false);
               }}
-              className="min-h-[44px] rounded-[12px] bg-[var(--pv-crimson)] px-4 py-2 text-xs font-semibold text-white"
+              className="min-h-[44px] rounded-[12px] bg-[var(--pv-danger-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-danger)]"
             >
               Export Redacted PDF
             </button>

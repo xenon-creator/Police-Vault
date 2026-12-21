@@ -182,8 +182,18 @@ interface VaultContextValue {
   // Documents & Editor
   saveDocumentText: (p: { existingDocId: string | null; title: string; text: string; type: string; caseId?: string | null; tags?: string; richHtml?: string | null }) => Promise<DocumentEntity>;
   saveDocOcrCorrection: (docId: string, pageNo: number, correctedText: string, richHtml?: string | null) => Promise<void>;
-  exportDoc: (docId: string, asPdf: boolean) => Promise<void>;
-  exportRedactedDocPdf: (docId: string, title: string, bodyText: string, redactions: NormalizedRedactionRect[]) => Promise<void>;
+  exportDoc: (
+    docId: string,
+    asPdf: boolean,
+    draft?: { title?: string; text?: string; richHtml?: string | null } | null,
+  ) => Promise<void>;
+  exportRedactedDocPdf: (
+    docId: string,
+    title: string,
+    bodyText: string,
+    redactions: NormalizedRedactionRect[],
+    richHtml?: string | null,
+  ) => Promise<void>;
   toggleDocFavorite: (docId: string) => Promise<void>;
   moveDocFolder: (docId: string, folder: string) => Promise<void>;
   deleteDocumentSecure: (docId: string, reason: string) => Promise<{ deleted: boolean; message: string }>;
@@ -726,8 +736,12 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const exportDoc = useCallback(
-    async (docId: string, asPdf: boolean) => {
-      const res = await exportDocumentBytes(dbRef.current, docId, asPdf, actor);
+    async (
+      docId: string,
+      asPdf: boolean,
+      draft?: { title?: string; text?: string; richHtml?: string | null } | null,
+    ) => {
+      const res = await exportDocumentBytes(dbRef.current, docId, asPdf, actor, draft ?? null);
       setDb(res.state);
       triggerBrowserDownload(res.bytes, res.fileName, res.mime);
       setStatusMessage(`Exported ${res.fileName}.`);
@@ -736,8 +750,14 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const exportRedactedDocPdf = useCallback(
-    async (docId: string, title: string, bodyText: string, redactions: NormalizedRedactionRect[]) => {
-      const res = await exportRedactedPdf(dbRef.current, docId, title, bodyText, redactions, actor);
+    async (
+      docId: string,
+      title: string,
+      bodyText: string,
+      redactions: NormalizedRedactionRect[],
+      richHtml?: string | null,
+    ) => {
+      const res = await exportRedactedPdf(dbRef.current, docId, title, bodyText, redactions, actor, richHtml ?? null);
       setDb(res.state);
       triggerBrowserDownload(res.bytes, res.fileName, 'application/pdf');
       setStatusMessage(`Exported rasterized redacted PDF (${res.fileName}).`);

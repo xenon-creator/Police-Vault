@@ -28,6 +28,7 @@ export interface DocxParagraph {
 
 export interface DocxTable {
   rows: string[][];
+  headerRow?: boolean;
 }
 
 export type DocxBlock =
@@ -152,6 +153,21 @@ function buildFooterXml(text: string, showPageNumber: boolean): string {
 </w:ftr>`;
 }
 
+/**
+ * Editor text can be near-white (the dark UI canvas). Word and PDF pages are
+ * white, so near-white text is mapped to ink black for print/export only.
+ */
+export function normalizePrintColor(hex: string | undefined): string | undefined {
+  if (!hex) return undefined;
+  const clean = hex.replace('#', '').trim().toLowerCase();
+  if (!/^[0-9a-f]{6}$/.test(clean)) return clean || undefined;
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return lum > 0.82 ? '1a1a1a' : clean;
+}
+
 function buildRunXml(run: DocxRun, defaultBold = false, defaultItalic = false): string {
   const props: string[] = [];
   props.push(
@@ -160,7 +176,8 @@ function buildRunXml(run: DocxRun, defaultBold = false, defaultItalic = false): 
   if (run.bold || defaultBold) props.push('<w:b/>');
   if (run.italic || defaultItalic) props.push('<w:i/>');
   if (run.underline) props.push('<w:u w:val="single"/>');
-  if (run.color) props.push(`<w:color w:val="${escapeXml(run.color.replace('#', ''))}"/>`);
+  const printColor = normalizePrintColor(run.color);
+  if (printColor) props.push(`<w:color w:val="${escapeXml(printColor)}"/>`);
   if (run.highlight) {
     props.push(`<w:shd w:val="clear" w:color="auto" w:fill="${escapeXml(run.highlight.replace('#', ''))}"/>`);
   }
@@ -224,15 +241,16 @@ function buildTableXml(tbl: DocxTable): string {
         <w:insideV w:val="single" w:sz="4" w:space="0" w:color="888888"/>
       </w:tblBorders></w:tblPr>`,
   ];
-  for (const row of tbl.rows) {
-    parts.push('<w:tr>');
+  tbl.rows.forEach((row, rowIdx) => {
+    const isHeader = Boolean(tbl.headerRow) && rowIdx === 0;
+    parts.push(isHeader ? '<w:tr><w:trPr><w:tblHeader/></w:trPr>' : '<w:tr>');
     for (const cell of row) {
       parts.push(
-        `<w:tc><w:p><w:r><w:rPr><w:rFonts w:ascii="Plus Jakarta Sans" w:hAnsi="Plus Jakarta Sans" w:cs="Noto Sans Devanagari"/></w:rPr><w:t xml:space="preserve">${escapeXml(cell)}</w:t></w:r></w:p></w:tc>`,
+        `<w:tc><w:p><w:r><w:rPr><w:rFonts w:ascii="Plus Jakarta Sans" w:hAnsi="Plus Jakarta Sans" w:cs="Noto Sans Devanagari"/>${isHeader ? '<w:b/>' : ''}</w:rPr><w:t xml:space="preserve">${escapeXml(cell)}</w:t></w:r></w:p></w:tc>`,
       );
     }
     parts.push('</w:tr>');
-  }
+  });
   parts.push('</w:tbl>');
   return parts.join('');
 }
@@ -285,8 +303,8 @@ export async function generateDocxBytes(model: DocxDocumentModel): Promise<Uint8
 function readOnOff(el: Element, name: string): boolean {
   const nodes = el.getElementsByTagNameNS('*', name);
   if (nodes.length === 0) return false;
-  const val = nodes[0].getAttribute('w:val') ?? nodes[0].getAttribute('val');
-  return val !== 'false' && val !== '0';
+  const val = (nodes[0].getAttribute('w:val') ?? nodes[0].getAttribute('val') ?? '').toLowerCase();
+  return val !== 'false' && val !== '0' && val !== 'none' && val !== 'nil';
 }
 
 function parseRunElement(r: Element): DocxRun | null {
@@ -493,15 +511,22 @@ export async function readDocxBytes(bytes: Uint8Array, fallbackTitle = 'Document
       blocks.push({ kind: 'paragraph', paragraph: p });
     } else if (el.localName === 'tbl') {
       const rows: string[][] = [];
-      for (const tr of Array.from(el.getElementsByTagNameNS('*', 'tr'))) {
+      let headerRow = false;
+      const trEls = Array.from(el.getElementsByTagNameNS('*', 'tr'));
+      trEls.forEach((tr, trIdx) => {
         const cells: string[] = [];
         for (const tc of Array.from(tr.getElementsByTagNameNS('*', 'tc'))) {
           cells.push((tc.textContent ?? '').trim());
         }
+        if (trIdx === 0) {
+          headerRow =
+            tr.getElementsByTagNameNS('*', 'tblHeader').length > 0 ||
+            tr.getElementsByTagNameNS('*', 'b').length > 0;
+        }
         if (cells.length > 0) rows.push(cells);
-      }
+      });
       if (rows.length > 0) {
-        const table = { rows };
+        const table: DocxTable = headerRow ? { rows, headerRow: true } : { rows };
         tables.push(table);
         blocks.push({ kind: 'table', table });
       }

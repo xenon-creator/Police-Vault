@@ -45,7 +45,7 @@ import { buildDefaultTemplates, detectFields } from '../../engines/builtInTempla
 import { docxModelToPlainText, generateDocxBytes, readDocxBytes } from '../../engines/docxEngine';
 import { htmlToDocxModel } from '../../engines/richDocEngine';
 import { extractPdfText } from '../../engines/pdfRenderEngine';
-import { generateRasterizedRedactedPdfBytes, generateTextPdfBytes, type NormalizedRedactionRect } from '../../engines/pdfEngine';
+import { generateRasterizedRedactedPdfBytes, generateRichPdfBytes, generateTextPdfBytes, type NormalizedRedactionRect } from '../../engines/pdfEngine';
 import {
   parseCdrCsv,
   parseIpdrCsv,
@@ -590,44 +590,59 @@ export async function createOrUpdateDocumentFromText(
   return { state: next, doc: updated };
 }
 
+export interface ExportDraft {
+  title?: string;
+  text?: string;
+  richHtml?: string | null;
+}
+
 export async function exportDocumentBytes(
   state: VaultDatabaseState,
   docId: string,
   asPdf: boolean,
   actor: string,
+  draft?: ExportDraft | null,
 ): Promise<{ state: VaultDatabaseState; bytes: Uint8Array; fileName: string; mime: string }> {
   const doc = state.documents.find((d) => d.docId === docId);
   if (!doc) throw new Error('Document not found');
   const versions = state.documentVersions.filter((v) => v.docId === docId);
   const currentVer = versions.find((v) => v.versionId === doc.currentVersionId);
-  const safeBase = sanitizeFileName(doc.title) || doc.docId;
+  const title = draft?.title?.trim() ? draft.title.trim() : doc.title;
+  const safeBase = sanitizeFileName(title) || doc.docId;
+  const richHtml = draft?.richHtml ?? currentVer?.richHtml ?? null;
+  const storedText = currentVer?.textSnapshot?.trim() ? currentVer.textSnapshot : doc.searchableText;
+  const text = draft?.text ?? storedText;
+  const hasDraft = Boolean(draft);
 
   let bytes: Uint8Array;
   let fileName: string;
   let mime: string;
 
   if (asPdf) {
-    const text = currentVer?.textSnapshot?.trim() ? currentVer.textSnapshot : doc.searchableText;
-    if (doc.type === 'PDF' && doc.originalPath.endsWith('.pdf.enc')) {
+    if (!hasDraft && doc.type === 'PDF' && doc.originalPath.endsWith('.pdf.enc')) {
       bytes = await readVaultBlobBytes(doc.originalPath);
+    } else if (richHtml) {
+      bytes = generateRichPdfBytes(title, {
+        ...htmlToDocxModel(richHtml, title),
+        headerText: title,
+      });
     } else {
-      bytes = generateTextPdfBytes(doc.title, text.split('\n'));
+      bytes = generateTextPdfBytes(title, text.split('\n'));
     }
     fileName = `${safeBase}.pdf`;
     mime = 'application/pdf';
   } else {
     const targetPath = currentVer?.filePath ?? doc.originalPath;
-    if (currentVer?.richHtml) {
+    if (richHtml) {
       bytes = await generateDocxBytes({
-        ...htmlToDocxModel(currentVer.richHtml, doc.title),
-        headerText: doc.title,
+        ...htmlToDocxModel(richHtml, title),
+        headerText: title,
       });
-    } else if (targetPath.endsWith('.docx.enc')) {
+    } else if (!hasDraft && targetPath.endsWith('.docx.enc')) {
       bytes = await readVaultBlobBytes(targetPath);
     } else {
-      const text = currentVer?.textSnapshot?.trim() ? currentVer.textSnapshot : doc.searchableText;
       bytes = await generateDocxBytes({
-        title: doc.title,
+        title,
         paragraphs: text.split('\n').map((line) => ({ text: line })),
       });
     }
@@ -653,10 +668,16 @@ export async function exportRedactedPdf(
   bodyText: string,
   redactions: NormalizedRedactionRect[],
   actor: string,
+  richHtml?: string | null,
 ): Promise<{ state: VaultDatabaseState; bytes: Uint8Array; fileName: string }> {
   const doc = state.documents.find((d) => d.docId === docId);
   if (!doc) throw new Error('Document not found');
-  const redactedBytes = generateRasterizedRedactedPdfBytes(title, bodyText.split('\n'), redactions);
+  const redactedBytes = richHtml
+    ? generateRichPdfBytes(title, { ...htmlToDocxModel(richHtml, title), headerText: title }, {
+        footerDisclaimer: 'Rasterized Redacted Derivative — Underlying text removed.',
+        redactions,
+      })
+    : generateRasterizedRedactedPdfBytes(title, bodyText.split('\n'), redactions);
   const deriv = await writeDerivativeBlob(docId, doc.originalSha256, 'pdf', redactedBytes);
   const verId = newId('ver');
   const ver: DocumentVersionEntity = {
