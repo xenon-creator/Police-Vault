@@ -81,7 +81,7 @@ export const IncomingShareScreen: React.FC = () => {
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          className="ios-press mt-4 min-h-[44px] rounded-[12px] bg-[var(--pv-primary)] px-5 py-2 text-xs font-semibold text-[#090B0F]"
+          className="ios-press mt-4 min-h-[44px] rounded-[12px] bg-[var(--pv-primary-fill)] px-5 py-2 text-xs font-semibold text-[var(--pv-on-primary)]"
         >
           Select File(s)
         </button>
@@ -117,7 +117,7 @@ export const IncomingShareScreen: React.FC = () => {
                   type="button"
                   disabled={busy}
                   onClick={() => void handleRunSanitizer()}
-                  className="ios-press inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] bg-[var(--pv-emerald)] px-4 py-1.5 text-xs font-semibold text-[#090B0F] disabled:opacity-50"
+                  className="ios-press inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] bg-[var(--pv-positive-fill)] px-4 py-1.5 text-xs font-semibold text-[var(--pv-on-positive)] disabled:opacity-50"
                 >
                   <ShieldCheck className="h-3.5 w-3.5" />
                   <span>{busy ? 'Inspecting…' : 'Sanitize & Import'}</span>

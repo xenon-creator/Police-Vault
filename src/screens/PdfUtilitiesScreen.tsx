@@ -244,7 +244,7 @@ export const PdfUtilitiesScreen: React.FC = () => {
               type="button"
               disabled={mergeQueue.length < 1 || pdfBusy || !canExport}
               onClick={() => void handleRunMerge()}
-              className="ios-press min-h-[44px] w-full rounded-[12px] bg-[var(--pv-primary)] px-4 text-xs font-semibold text-[#090B0F] disabled:opacity-40"
+              className="ios-press min-h-[44px] w-full rounded-[12px] bg-[var(--pv-primary-fill)] px-4 text-xs font-semibold text-[var(--pv-on-primary)] disabled:opacity-40"
             >
               Merge & Download PDF ({mergeQueue.reduce((s, q) => s + q.pages, 0)} pages)
             </button>
@@ -351,7 +351,7 @@ export const PdfUtilitiesScreen: React.FC = () => {
                       type="button"
                       disabled={pdfBusy || !canExport}
                       onClick={() => void handleExtract()}
-                      className="inline-flex min-h-[38px] items-center gap-1 rounded-[8px] bg-[var(--pv-primary)] px-3 font-semibold text-[#090B0F] disabled:opacity-40"
+                      className="inline-flex min-h-[38px] items-center gap-1 rounded-[8px] bg-[var(--pv-primary-fill)] px-3 font-semibold text-[var(--pv-on-primary)] disabled:opacity-40"
                     >
                       <span>Extract Pages</span>
                     </button>
@@ -450,7 +450,7 @@ export const PdfUtilitiesScreen: React.FC = () => {
           <button
             type="button"
             onClick={() => void handleVerifyQr()}
-            className="ios-press min-h-[44px] rounded-[12px] bg-[var(--pv-primary)] px-5 text-xs font-semibold text-[#090B0F]"
+            className="ios-press min-h-[44px] rounded-[12px] bg-[var(--pv-primary-fill)] px-5 text-xs font-semibold text-[var(--pv-on-primary)]"
           >
             Verify QR Reference
           </button>

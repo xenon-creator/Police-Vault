@@ -1,81 +1,336 @@
 @import "tailwindcss";
 
-:root {
-  --pv-bg: #000000;
-  --pv-surface: #1c1c1e;
-  --pv-surface-variant: #2c2c2e;
-  --pv-fill: rgba(118, 118, 128, 0.24);
-  --pv-glass: rgba(24, 24, 27, 0.82);
-  --pv-border: rgba(84, 84, 88, 0.55);
-  --pv-primary: #d4af63;
-  --pv-primary-dark: #a68542;
-  --pv-primary-container: rgba(212, 175, 99, 0.16);
-  --pv-text: #f5f5f7;
-  --pv-text-secondary: #d1d1d6;
-  --pv-text-muted: #8e8e93;
-  --pv-amber: #ff9f0a;
-  --pv-crimson: #ff453a;
-  --pv-emerald: #30d158;
-  --pv-blue: #0a84ff;
-}
+/* ============================================================
+   Police Vault design system — "Obsidian Ledger"
+   Structure reference (Awwwards): Columba (police software,
+   charcoal + silver Swiss grid), Hole money (native minimal
+   app hierarchy), Mosaic (dark encrypted-vault identity).
+   Identity: Obsidian surfaces + Evidence Gold accent.
+   Appearance follows the system (light and dark). The manual
+   High Contrast Mode toggle and the large-text settings stay.
+   All text pairs meet 4.5:1 contrast in both appearances.
+   ============================================================ */
 
-.high-contrast {
-  --pv-bg: #000000;
-  --pv-surface: #121214;
-  --pv-surface-variant: #222226;
-  --pv-fill: rgba(142, 142, 147, 0.34);
-  --pv-glass: rgba(10, 10, 12, 0.94);
-  --pv-border: #8e8e93;
-  --pv-primary: #ffd67a;
-  --pv-primary-dark: #e6b84c;
-  --pv-primary-container: rgba(255, 214, 122, 0.22);
-  --pv-text: #ffffff;
-  --pv-text-secondary: #f2f2f7;
-  --pv-text-muted: #c7c7cc;
+:root {
+  /* Semantic surfaces (dark appearance is the default identity) */
+  --pv-bg: #08080a;
+  --pv-surface: #141418;
+  --pv-surface-variant: #1f1f25;
+  --pv-fill: rgba(120, 120, 128, 0.24);
+  --pv-fill-2: rgba(120, 120, 128, 0.14);
+  --pv-glass: rgba(14, 14, 17, 0.72);
+  --pv-border: rgba(255, 255, 255, 0.1);
+  --pv-separator: rgba(255, 255, 255, 0.075);
+  --pv-card-border: rgba(255, 255, 255, 0.06);
+
+  /* Brand: Evidence Gold */
+  --pv-primary: #e6c580;
+  --pv-primary-dark: #c9a557;
+  --pv-primary-fill: #dcb86c;
+  --pv-on-primary: #1a1305;
+  --pv-primary-container: rgba(220, 184, 108, 0.16);
+
+  /* Labels */
+  --pv-text: #f5f5f7;
+  --pv-text-secondary: #c7c7cc;
+  --pv-text-muted: #9d9da5;
+
+  /* System signals (text/icons and matching fills are separate roles) */
   --pv-amber: #ffb340;
   --pv-crimson: #ff6961;
   --pv-emerald: #32d74b;
   --pv-blue: #409cff;
+  --pv-purple: #bf8bff;
+  --pv-warning-fill: #ffb340;
+  --pv-on-warning: #1f1300;
+  --pv-positive-fill: #30d158;
+  --pv-on-positive: #06140a;
+  --pv-danger-fill: #ff453a;
+  --pv-on-danger: #1c0403;
+  --pv-blue-fill: #0974df;
+  --pv-on-blue: #ffffff;
+
+  /* Depth */
+  --pv-sheet-scrim: rgba(0, 0, 0, 0.5);
+  --pv-ambient-gold: rgba(220, 184, 108, 0.22);
+  --pv-ambient-cool: rgba(64, 156, 255, 0.1);
+
+  /* Type roles (editorial display face + system body + mono data) */
+  --pv-font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, sans-serif;
+  --pv-font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', 'Noto Sans Devanagari', system-ui, sans-serif;
+  --pv-font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Motion */
+  --pv-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --pv-dur: 320ms;
+  --pv-dur-fast: 160ms;
+}
+
+/* Light appearance follows the system setting by default. */
+@media (prefers-color-scheme: light) {
+  :root:not(.high-contrast) {
+    --pv-bg: #f3f3f6;
+    --pv-surface: #ffffff;
+    --pv-surface-variant: #e9e9ee;
+    --pv-fill: rgba(118, 118, 128, 0.13);
+    --pv-fill-2: rgba(118, 118, 128, 0.08);
+    --pv-glass: rgba(255, 255, 255, 0.78);
+    --pv-border: rgba(60, 60, 67, 0.14);
+    --pv-separator: rgba(60, 60, 67, 0.1);
+    --pv-card-border: rgba(60, 60, 67, 0.07);
+    --pv-primary: #8a6418;
+    --pv-primary-dark: #6f4f10;
+    --pv-primary-fill: #c9a14c;
+    --pv-on-primary: #1c1505;
+    --pv-primary-container: rgba(160, 116, 38, 0.14);
+    --pv-text: #000000;
+    --pv-text-secondary: #3c3c43;
+    --pv-text-muted: #63636a;
+    --pv-amber: #a34a00;
+    --pv-crimson: #c90014;
+    --pv-emerald: #0d6f27;
+    --pv-blue: #0058c4;
+    --pv-purple: #4a3ac0;
+    --pv-warning-fill: #ffa51f;
+    --pv-on-warning: #1f1300;
+    --pv-positive-fill: #1a7f34;
+    --pv-on-positive: #ffffff;
+    --pv-danger-fill: #d70015;
+    --pv-on-danger: #ffffff;
+    --pv-blue-fill: #0066d6;
+    --pv-on-blue: #ffffff;
+    --pv-sheet-scrim: rgba(0, 0, 0, 0.28);
+    --pv-ambient-gold: rgba(201, 161, 76, 0.24);
+    --pv-ambient-cool: rgba(0, 102, 214, 0.08);
+  }
+}
+
+/* Manual High Contrast Mode stays a strong dark appearance in every theme. */
+.high-contrast {
+  --pv-bg: #000000;
+  --pv-surface: #121214;
+  --pv-surface-variant: #222226;
+  --pv-card-border: #8e8e93;
+  --pv-fill: rgba(142, 142, 147, 0.34);
+  --pv-fill-2: rgba(142, 142, 147, 0.2);
+  --pv-glass: rgba(10, 10, 12, 0.94);
+  --pv-border: #8e8e93;
+  --pv-separator: #8e8e93;
+  --pv-primary: #ffd67a;
+  --pv-primary-dark: #e6b84c;
+  --pv-primary-fill: #ffd67a;
+  --pv-on-primary: #17110a;
+  --pv-primary-container: rgba(255, 214, 122, 0.22);
+  --pv-text: #ffffff;
+  --pv-text-secondary: #f2f2f7;
+  --pv-text-muted: #c7c7cc;
+  --pv-amber: #ffc56b;
+  --pv-crimson: #ff6961;
+  --pv-emerald: #32d74b;
+  --pv-blue: #409cff;
+  --pv-purple: #cfa8ff;
+  --pv-warning-fill: #ffc56b;
+  --pv-on-warning: #1f1300;
+  --pv-positive-fill: #32d74b;
+  --pv-on-positive: #06140a;
+  --pv-danger-fill: #ff6961;
+  --pv-on-danger: #1c0403;
+  --pv-blue-fill: #409cff;
+  --pv-on-blue: #06162b;
 }
 
 html {
   -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
   color-scheme: dark;
   overscroll-behavior: none;
+  scroll-behavior: smooth;
+}
+
+@media (prefers-color-scheme: light) {
+  html {
+    color-scheme: light;
+  }
+  html:has(.high-contrast) {
+    color-scheme: dark;
+  }
 }
 
 body {
   background-color: var(--pv-bg);
   color: var(--pv-text);
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, sans-serif;
+  font-family: var(--pv-font-sans);
+  font-size: 15px;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
   margin: 0;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
   overscroll-behavior: none;
   touch-action: manipulation;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+::selection {
+  background: var(--pv-primary-container);
+  color: var(--pv-text);
 }
 
 .font-devanagari {
-  font-family: 'Noto Sans Devanagari', -apple-system, 'Plus Jakarta Sans', sans-serif;
+  font-family: 'Noto Sans Devanagari', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Plus Jakarta Sans', sans-serif;
 }
 
 .font-mono-tabular {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--pv-font-mono);
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
 }
 
+/* Visible keyboard focus on every interactive control (HIG accessibility). */
+:where(button, a, input, select, textarea, [role='button'], [role='tab'], [role='switch']):focus-visible {
+  outline: 2.5px solid var(--pv-blue);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
+/* iOS-style press feedback. */
 .ios-press {
-  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), opacity 150ms ease;
+  transition: transform var(--pv-dur-fast) var(--pv-ease), opacity var(--pv-dur-fast) ease,
+    background-color var(--pv-dur-fast) ease, color var(--pv-dur-fast) ease;
   touch-action: manipulation;
 }
 
 .ios-press:active {
   transform: scale(0.975);
+  opacity: 0.86;
 }
 
 @keyframes iosSheetSlideUp {
   from {
     opacity: 0;
-    transform: translateY(20px);
+    transform: translateY(22px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ios-sheet-enter {
+  animation: iosSheetSlideUp var(--pv-dur) var(--pv-ease);
+}
+
+@keyframes pvFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.pv-fade-in {
+  animation: pvFadeIn 220ms ease-out;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Soft ambient glow used behind the lock screen. Quiet, not decorative noise. */
+.pv-ambient {
+  position: relative;
+  isolation: isolate;
+}
+
+.pv-ambient::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(60% 42% at 50% 8%, var(--pv-ambient-gold) 0%, transparent 70%),
+    radial-gradient(46% 36% at 88% 92%, var(--pv-ambient-cool) 0%, transparent 72%);
+}
+
+.pv-ambient::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.35;
+  background-image:
+    linear-gradient(var(--pv-separator) 1px, transparent 1px),
+    linear-gradient(90deg, var(--pv-separator) 1px, transparent 1px);
+  background-size: 52px 52px;
+  mask-image: radial-gradient(80% 60% at 50% 40%, #000 0%, transparent 75%);
+  -webkit-mask-image: radial-gradient(80% 60% at 50% 40%, #000 0%, transparent 75%);
+}
+
+/* Editorial display face for large titles and numerals. */
+.pv-display {
+  font-family: var(--pv-font-display);
+  letter-spacing: -0.035em;
+}
+
+/* Small tracked mono label (Columba / Mosaic style eyebrow). */
+.pv-eyebrow {
+  font-family: var(--pv-font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--pv-text-muted);
+}
+
+/* Grouped ledger surface used by list rows and cards. */
+.pv-card {
+  background: var(--pv-surface);
+  border: 1px solid var(--pv-card-border);
+  border-radius: 22px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 18px 40px -32px rgba(0, 0, 0, 0.65);
+}
+
+/* Hero vault panel: quiet gold light over obsidian, no busy decoration. */
+.pv-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 26px;
+  border: 1px solid var(--pv-card-border);
+  background:
+    radial-gradient(120% 140% at 100% 0%, var(--pv-ambient-gold) 0%, transparent 52%),
+    radial-gradient(90% 120% at 0% 100%, var(--pv-ambient-cool) 0%, transparent 55%),
+    var(--pv-surface);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 24px 60px -40px rgba(0, 0, 0, 0.7);
+}
+
+.pv-hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.5;
+  background-image:
+    linear-gradient(var(--pv-separator) 1px, transparent 1px),
+    linear-gradient(90deg, var(--pv-separator) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(90% 100% at 100% 0%, #000 0%, transparent 70%);
+  -webkit-mask-image: radial-gradient(90% 100% at 100% 0%, #000 0%, transparent 70%);
+}
+
+.pv-hero > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* Soft entrance used on the home ledger sections. */
+@keyframes pvRise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
@@ -83,19 +338,21 @@ body {
   }
 }
 
-.ios-sheet-enter {
-  animation: iosSheetSlideUp 200ms cubic-bezier(0.16, 1, 0.3, 1);
+.pv-rise {
+  animation: pvRise 480ms var(--pv-ease) both;
 }
 
-.pb-safe {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+.pv-hairline {
+  border-bottom: 0.5px solid var(--pv-separator);
 }
 
-.reduced-motion * {
-  transition-duration: 0.01ms !important;
-  animation-duration: 0.01ms !important;
+/* Thin, quiet scrollbars on desktop. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--pv-fill) transparent;
 }
 
+/* User-selected text scaling. */
 .font-scale-large {
   font-size: 17.5px;
 }
@@ -104,10 +361,61 @@ body {
   font-size: 19.5px;
 }
 
+/* Performance mode: remove blur, grid texture and heavy shadows. */
 .low-end-mode * {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   box-shadow: none !important;
+}
+.low-end-mode .pv-hero::after,
+.low-end-mode .pv-ambient::after {
+  display: none;
+}
+
+/* User-selected reduced motion. */
+.reduced-motion *,
+.reduced-motion *::before,
+.reduced-motion *::after {
+  transition-duration: 0.01ms !important;
+  animation-duration: 0.01ms !important;
+}
+
+/* System accessibility settings. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  * {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root:not(.high-contrast) {
+    --pv-border: rgba(60, 60, 67, 0.45);
+    --pv-separator: rgba(60, 60, 67, 0.45);
+    --pv-text-muted: #48484f;
+  }
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root:not(.high-contrast) {
+    --pv-border: rgba(235, 235, 245, 0.45);
+    --pv-separator: rgba(235, 235, 245, 0.4);
+    --pv-text-muted: #c7c7cc;
+  }
 }
 
 .pv-privacy-cover {
@@ -120,6 +428,7 @@ body {
   background: #000000;
 }
 
+/* Rich document editor surface (unchanged behaviour). */
 .pv-editor-surface {
   white-space: pre-wrap;
   word-break: break-word;
@@ -150,6 +459,45 @@ body {
   vertical-align: top;
 }
 
+.pv-editor-surface th {
+  font-weight: 700;
+  text-align: left;
+}
+
+/* Keep headings visible in the editor so the format matches DOCX/PDF export. */
+.pv-editor-surface h1 {
+  font-size: 1.9em;
+  font-weight: 700;
+  line-height: 1.25;
+  margin: 0.5rem 0 0.3rem;
+}
+
+.pv-editor-surface h2 {
+  font-size: 1.5em;
+  font-weight: 700;
+  line-height: 1.3;
+  margin: 0.45rem 0 0.25rem;
+}
+
+.pv-editor-surface h3 {
+  font-size: 1.25em;
+  font-weight: 700;
+  line-height: 1.35;
+  margin: 0.4rem 0 0.2rem;
+}
+
+.pv-editor-surface h4 {
+  font-size: 1.1em;
+  font-weight: 700;
+  margin: 0.35rem 0 0.2rem;
+}
+
+.pv-editor-surface blockquote {
+  border-left: 3px solid var(--pv-border);
+  padding-left: 0.75rem;
+  margin: 0.4rem 0;
+}
+
 .pv-editor-surface hr.pv-page-break {
   border: 0;
   border-top: 2px dashed var(--pv-primary);
@@ -161,4 +509,11 @@ body {
   content: attr(data-placeholder);
   color: var(--pv-text-muted);
   pointer-events: none;
+}
+
+/* Native pickers follow the appearance tokens. */
+input,
+select,
+textarea {
+  color-scheme: inherit;
 }

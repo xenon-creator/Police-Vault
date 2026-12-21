@@ -297,7 +297,7 @@ export const EvidenceCameraScreen: React.FC = () => {
                 type="button"
                 disabled={!canCreate}
                 onClick={() => (cameraActive ? closeCamera() : void openCamera())}
-                className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[#090B0F] disabled:opacity-40"
+                className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[var(--pv-on-primary)] disabled:opacity-40"
               >
                 <Camera className="h-4 w-4" />
                 <span>{cameraActive ? 'Stop Camera' : 'Open Camera'}</span>
@@ -352,7 +352,7 @@ export const EvidenceCameraScreen: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => void openCamera()}
-                      className="ios-press min-h-[44px] w-full rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+                      className="ios-press min-h-[44px] w-full rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)]"
                     >
                       Allow Camera Access / Retry
                     </button>
@@ -373,7 +373,7 @@ export const EvidenceCameraScreen: React.FC = () => {
                       type="button"
                       disabled={busy}
                       onClick={snapFromCamera}
-                      className="ios-press min-h-[48px] w-full rounded-[12px] bg-[var(--pv-emerald)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+                      className="ios-press min-h-[48px] w-full rounded-[12px] bg-[var(--pv-positive-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-positive)]"
                     >
                       {busy ? 'Storing Original & Derivative…' : 'Capture Evidence Frame'}
                     </button>
@@ -663,7 +663,7 @@ export const EvidenceCameraScreen: React.FC = () => {
             <button
               type="button"
               onClick={() => galleryExportConfirmId && void handleConfirmGalleryCopyExport(galleryExportConfirmId)}
-              className="min-h-[44px] rounded-[12px] bg-[var(--pv-amber)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+              className="min-h-[44px] rounded-[12px] bg-[var(--pv-warning-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-warning)]"
             >
               Export Unencrypted Derivative Copy
             </button>

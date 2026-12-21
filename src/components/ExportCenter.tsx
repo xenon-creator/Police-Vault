@@ -95,7 +95,7 @@ export const ExportCenter: React.FC = () => {
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="min-h-[44px] rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+            className="min-h-[44px] rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)]"
           >
             Close
           </button>

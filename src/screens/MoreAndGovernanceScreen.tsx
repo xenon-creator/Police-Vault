@@ -65,7 +65,7 @@ export const MoreHubScreen: React.FC = () => {
       title: 'Case & Evidence Vault',
       subtitle: 'CR records, legal holds & immutable hashes',
       icon: <FolderLock className="h-4 w-4" />,
-      iconBg: 'bg-purple-500/20 text-purple-300',
+      iconBg: 'bg-[var(--pv-purple)]/18 text-[var(--pv-purple)]',
       route: { name: 'case_vault' },
       visible: true,
     },
@@ -478,7 +478,7 @@ export const GovernanceWorkspaceScreen: React.FC<{ initialTab?: number }> = ({ i
                   type="button"
                   disabled={!canCreate}
                   onClick={() => setShowTaskModal(true)}
-                  className="ios-press inline-flex min-h-[42px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F] disabled:opacity-40"
+                  className="ios-press inline-flex min-h-[42px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)] disabled:opacity-40"
                 >
                   <Plus className="h-4 w-4" />
                   <span>Add Task</span>
@@ -631,7 +631,7 @@ export const GovernanceWorkspaceScreen: React.FC<{ initialTab?: number }> = ({ i
                 <button
                   type="button"
                   onClick={() => speakParagraph(ttsParaIndex)}
-                  className="ios-press inline-flex min-h-[42px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+                  className="ios-press inline-flex min-h-[42px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)]"
                 >
                   <Volume2 className="h-4 w-4" />
                   <span>Speak</span>
@@ -701,7 +701,7 @@ export const GovernanceWorkspaceScreen: React.FC<{ initialTab?: number }> = ({ i
                   disabled={!canCreate}
                   onClick={() => void toggleRecording()}
                   className={`ios-press flex min-h-[46px] w-full items-center justify-center gap-2 rounded-[12px] px-4 py-2 text-xs font-semibold disabled:opacity-40 ${
-                    recording ? 'bg-[var(--pv-crimson)] text-white' : 'bg-[var(--pv-primary)] text-[#090B0F]'
+                    recording ? 'bg-[var(--pv-danger-fill)] text-[var(--pv-on-danger)]' : 'bg-[var(--pv-primary-fill)] text-[var(--pv-on-primary)]'
                   }`}
                 >
                   {recording ? <Square className="h-3.5 w-3.5" /> : <Mic className="h-4 w-4" />}
@@ -864,7 +864,7 @@ export const GovernanceWorkspaceScreen: React.FC<{ initialTab?: number }> = ({ i
                 <button
                   type="button"
                   onClick={() => void runEncryptedBackup()}
-                  className="ios-press min-h-[42px] rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+                  className="ios-press min-h-[42px] rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)]"
                 >
                   Create Backup
                 </button>
@@ -948,7 +948,7 @@ export const GovernanceWorkspaceScreen: React.FC<{ initialTab?: number }> = ({ i
             <button
               type="button"
               onClick={() => void refreshAuditAndStats()}
-              className="ios-press inline-flex min-h-[42px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+              className="ios-press inline-flex min-h-[42px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)]"
             >
               <ShieldCheck className="h-4 w-4" />
               <span>Verify Chain</span>
@@ -1051,7 +1051,7 @@ export const GovernanceWorkspaceScreen: React.FC<{ initialTab?: number }> = ({ i
             </button>
             <button
               type="submit"
-              className="min-h-[44px] rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+              className="min-h-[44px] rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)]"
             >
               Create Task
             </button>

@@ -288,7 +288,7 @@ export const RegistersScreen: React.FC = () => {
             type="button"
             disabled={!canCreate}
             onClick={openAddModal}
-            className="ios-press inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] bg-[var(--pv-primary)] px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap text-[#090B0F] disabled:opacity-40"
+            className="ios-press inline-flex min-h-[40px] items-center gap-1.5 rounded-[10px] bg-[var(--pv-primary-fill)] px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap text-[var(--pv-on-primary)] disabled:opacity-40"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Add Entry</span>
@@ -351,7 +351,7 @@ export const RegistersScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={openAddModal}
-                className="ios-press min-h-[44px] rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+                className="ios-press min-h-[44px] rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)]"
               >
                 Log First Entry
               </button>
@@ -445,7 +445,7 @@ export const RegistersScreen: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="min-h-[44px] rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+              className="min-h-[44px] rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)]"
             >
               Save Serial Entry
             </button>
@@ -489,7 +489,7 @@ export const RegistersScreen: React.FC = () => {
                 {canEdit && (
                   <button
                     type="submit"
-                    className="min-h-[44px] rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+                    className="min-h-[44px] rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)]"
                   >
                     Save Correction
                   </button>
@@ -556,7 +556,7 @@ export const RegistersScreen: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="min-h-[44px] rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+              className="min-h-[44px] rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)]"
             >
               Add Column
             </button>
@@ -610,7 +610,7 @@ export const RegistersScreen: React.FC = () => {
             <button
               type="submit"
               disabled={batchBusy}
-              className="min-h-[44px] rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+              className="min-h-[44px] rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)]"
             >
               {batchBusy ? 'Generating ZIP…' : 'Generate Batch ZIP'}
             </button>

@@ -139,7 +139,7 @@ export const ScannerScreen: React.FC = () => {
           <button
             type="button"
             onClick={() => (cameraOpen ? closeCamera() : void openCamera())}
-            className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[#090B0F]"
+            className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[var(--pv-on-primary)]"
           >
             <Camera className="h-4 w-4" />
             <span>{cameraOpen ? 'Close Camera' : 'Camera Scan'}</span>
@@ -229,7 +229,7 @@ export const ScannerScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void openCamera()}
-                className="ios-press min-h-[46px] w-full rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+                className="ios-press min-h-[46px] w-full rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)]"
               >
                 Allow Camera Access / Retry
               </button>
@@ -249,7 +249,7 @@ export const ScannerScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={snapFromWebcam}
-                className="ios-press min-h-[46px] w-full rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+                className="ios-press min-h-[46px] w-full rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)]"
               >
                 Capture Page Frame
               </button>
@@ -396,7 +396,7 @@ export const ScannerScreen: React.FC = () => {
                   type="button"
                   onClick={() => void runOfflineOcr(ocrMode)}
                   disabled={ocrBusy}
-                  className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[#090B0F] disabled:opacity-50"
+                  className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[var(--pv-on-primary)] disabled:opacity-50"
                 >
                   <ScanText className="h-4 w-4" />
                   <span>{ocrBusy ? 'Running OCR…' : 'Run Offline OCR'}</span>
@@ -453,7 +453,7 @@ export const ScannerScreen: React.FC = () => {
                   type="button"
                   onClick={() => void handleSave()}
                   disabled={saving || !can('CREATE')}
-                  className="ios-press flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-[14px] bg-[var(--pv-emerald)] px-4 py-2.5 text-xs font-semibold text-[#090B0F] disabled:opacity-50"
+                  className="ios-press flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-[14px] bg-[var(--pv-positive-fill)] px-4 py-2.5 text-xs font-semibold text-[var(--pv-on-positive)] disabled:opacity-50"
                 >
                   <Save className="h-4 w-4" />
                   <span>{saving ? 'Encrypting…' : 'Save Originals + OCR to Vault'}</span>

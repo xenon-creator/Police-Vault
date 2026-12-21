@@ -1,7 +1,9 @@
 import React from 'react';
 import {
   Activity,
+  ArrowUpRight,
   Camera,
+  ChevronRight,
   FilePlus2,
   FileText,
   FolderLock,
@@ -13,8 +15,6 @@ import { formatUtcDisplay } from '../core/timeAndId';
 import {
   DisclaimerBanner,
   EmptyVaultState,
-  IosGroupedSection,
-  IosListRow,
   IosSearchBar,
   MetricReadout,
   SectionHeader,
@@ -95,8 +95,8 @@ export const HomeScreen: React.FC = () => {
       key: 'scan',
       title: labels.scanTitle,
       subtitle: 'Multi-page capture & Devanagari OCR',
-      icon: <ScanLine className="h-5 w-5" />,
-      iconBg: 'bg-[var(--pv-primary-container)] text-[var(--pv-primary)]',
+      icon: <ScanLine className="h-[22px] w-[22px]" />,
+      iconBg: 'bg-[var(--pv-primary-fill)] text-[var(--pv-on-primary)] shadow-[0_10px_24px_-10px_rgba(220,184,108,0.65)]',
       route: { name: 'scan' },
       visible: true,
     },
@@ -132,7 +132,7 @@ export const HomeScreen: React.FC = () => {
       title: labels.casesTitle,
       subtitle: 'CR records, legal holds & hashes',
       icon: <FolderLock className="h-5 w-5" />,
-      iconBg: 'bg-purple-500/20 text-purple-300',
+      iconBg: 'bg-[var(--pv-purple)]/18 text-[var(--pv-purple)]',
       route: { name: 'case_vault' },
       visible: true,
     },
@@ -148,18 +148,27 @@ export const HomeScreen: React.FC = () => {
   ];
 
   const visibleDocs = searchQuery.trim() ? searchResults : db.documents.slice(0, 6);
+  const visibleActions = quickActions.filter((item) => item.visible !== false);
 
   return (
-    <div className="space-y-6">
-      {/* iOS Large Title + Search Bar */}
-      <div className="space-y-3">
+    <div className="pv-rise space-y-8">
+      {/* Editorial station header */}
+      <div className="space-y-4">
         <div>
-          <h2 className="text-[28px] leading-tight font-bold tracking-tight text-[var(--pv-text)]">
+          <div className="pv-eyebrow flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <span className="text-[var(--pv-primary)]">Station Command</span>
+            <span className="h-px w-6 bg-[var(--pv-separator)]" />
+            <span>{settings.officerStation || 'Station HQ'}</span>
+          </div>
+          <h2 className="pv-display mt-2.5 text-[32px] leading-[1.05] font-extrabold text-[var(--pv-text)] sm:text-[40px]">
             {activeRbacUser?.name || settings.officerDisplayName || 'Duty Officer'}
           </h2>
-          <p className="mt-0.5 text-[13px] text-[var(--pv-text-muted)]">
-            {settings.officerStation || 'Station HQ'} · {settings.officerRole.replace(/_/g, ' ')} · English · हिन्दी · मराठी
-          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[12px] text-[var(--pv-text-muted)]">
+            <span className="font-mono-tabular rounded-full border border-[var(--pv-card-border)] bg-[var(--pv-fill-2)] px-2.5 py-1 text-[10px] font-medium tracking-[0.08em] text-[var(--pv-text-secondary)] uppercase">
+              {settings.officerRole.replace(/_/g, ' ')}
+            </span>
+            <span>English · हिन्दी · मराठी</span>
+          </div>
         </div>
 
         <IosSearchBar
@@ -169,51 +178,121 @@ export const HomeScreen: React.FC = () => {
         />
       </div>
 
-      {/* Compact iOS Summary Widget Strip */}
-      <section className="grid grid-cols-3 divide-x divide-[var(--pv-border)] rounded-[16px] border border-[var(--pv-border)]/70 bg-[var(--pv-surface)] py-3.5 text-center">
-        <MetricReadout label="Documents" value={db.documents.length} accent="primary" />
-        <MetricReadout label="Cases" value={db.cases.length} accent="default" />
-        <MetricReadout label="Open Tasks" value={pendingTasks} accent="amber" />
+      {/* Vault status hero (bento head) */}
+      <section className="pv-hero p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="pv-eyebrow text-[var(--pv-primary)]">Vault Status</div>
+            <div className="pv-display mt-1 text-[18px] font-bold text-[var(--pv-text)]">
+              Offline encrypted vault
+            </div>
+          </div>
+          <div className="flex items-center gap-2 rounded-full border border-[var(--pv-card-border)] bg-[var(--pv-bg)]/40 px-3 py-1.5 backdrop-blur-xl">
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--pv-emerald)] opacity-50" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-[var(--pv-emerald)]" />
+            </span>
+            <span className="font-mono-tabular text-[10px] font-medium tracking-[0.12em] text-[var(--pv-text-secondary)] uppercase">
+              Protected
+            </span>
+          </div>
+        </div>
+
+        <div className="mt-6 grid grid-cols-3 gap-3 sm:gap-5">
+          <MetricReadout label="Documents" value={db.documents.length} accent="primary" />
+          <div className="border-l border-[var(--pv-separator)] pl-4 sm:pl-6">
+            <MetricReadout label="Cases" value={db.cases.length} accent="default" />
+          </div>
+          <div className="border-l border-[var(--pv-separator)] pl-4 sm:pl-6">
+            <MetricReadout label="Open Tasks" value={pendingTasks} accent="amber" />
+          </div>
+        </div>
+
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--pv-separator)] pt-3.5">
+          <span className="font-mono-tabular text-[10px] tracking-[0.12em] text-[var(--pv-text-muted)] uppercase">
+            AES-GCM · SHA-256 · Local only
+          </span>
+          <span className="font-mono-tabular flex items-center gap-1.5 text-[10px] tracking-[0.1em] text-[var(--pv-emerald)] uppercase">
+            <ShieldCheck className="h-3.5 w-3.5" />
+            No cloud sync
+          </span>
+        </div>
       </section>
 
-      {/* Figma iOS App Shortcut Grid (max 6 primary actions per §45.1) */}
-      <section className="space-y-2.5">
+      {/* Bento workspaces: one featured capture tile + compact tool tiles */}
+      <section className="space-y-3">
         <SectionHeader title={labels.workspaces} subtitle="Touch-ready station tools" />
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-          {quickActions
-            .filter((item) => item.visible !== false)
-            .map((item) => (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
+          {visibleActions.map((item, index) => {
+            const isFeature = item.key === 'scan';
+            const indexLabel = String(index + 1).padStart(2, '0');
+            if (isFeature) {
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => navigate(item.route)}
+                  className="ios-press group relative col-span-2 flex min-h-[168px] flex-col justify-between overflow-hidden rounded-[26px] border border-[var(--pv-primary)]/25 bg-[var(--pv-surface)] p-5 text-left transition-colors hover:border-[var(--pv-primary)]/45 sm:min-h-[180px]"
+                >
+                  <span className="pointer-events-none absolute -top-20 -right-14 h-52 w-52 rounded-full bg-[var(--pv-primary-fill)]/20 blur-3xl" />
+                  <span className="relative flex items-start justify-between">
+                    <span className={`flex h-12 w-12 items-center justify-center rounded-[15px] ${item.iconBg}`}>
+                      {item.icon}
+                    </span>
+                    <span className="font-mono-tabular flex items-center gap-1.5 text-[10px] tracking-[0.14em] text-[var(--pv-text-muted)] uppercase">
+                      {indexLabel}
+                      <ArrowUpRight className="h-4 w-4 text-[var(--pv-primary)] transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                    </span>
+                  </span>
+                  <span className="relative block">
+                    <span className="pv-display block text-[21px] leading-tight font-bold tracking-[-0.02em] text-[var(--pv-text)]">
+                      {item.title}
+                    </span>
+                    <span className="mt-1.5 block text-[12.5px] leading-snug text-[var(--pv-text-muted)]">
+                      {item.subtitle}
+                    </span>
+                  </span>
+                </button>
+              );
+            }
+            return (
               <button
                 key={item.key}
                 type="button"
                 onClick={() => navigate(item.route)}
-                className="ios-press flex min-h-[96px] flex-col justify-between rounded-[16px] border border-[var(--pv-border)]/70 bg-[var(--pv-surface)] p-3.5 text-left transition-colors hover:bg-[var(--pv-surface-variant)]/60"
+                className="ios-press pv-card group col-span-1 flex min-h-[128px] flex-col justify-between p-4 text-left transition-colors hover:bg-[var(--pv-surface-variant)]/60 lg:col-span-2"
               >
-                <div className={`flex h-10 w-10 items-center justify-center rounded-[11px] ${item.iconBg}`}>
-                  {item.icon}
-                </div>
-                <div className="mt-3">
-                  <div className="text-[14px] font-semibold tracking-tight text-[var(--pv-text)]">
+                <span className="flex items-start justify-between">
+                  <span className={`flex h-10 w-10 items-center justify-center rounded-[13px] ${item.iconBg}`}>
+                    {item.icon}
+                  </span>
+                  <span className="font-mono-tabular text-[10px] tracking-[0.14em] text-[var(--pv-text-muted)] uppercase">
+                    {indexLabel}
+                  </span>
+                </span>
+                <span className="mt-4 block">
+                  <span className="pv-display block text-[15px] leading-tight font-semibold text-[var(--pv-text)]">
                     {item.title}
-                  </div>
-                  <p className="mt-0.5 line-clamp-1 text-[11px] text-[var(--pv-text-muted)]">
+                  </span>
+                  <span className="mt-1 line-clamp-1 block text-[12px] text-[var(--pv-text-muted)]">
                     {item.subtitle}
-                  </p>
-                </div>
+                  </span>
+                </span>
               </button>
-            ))}
+            );
+          })}
         </div>
       </section>
 
-      {/* Recent Vault Documents */}
-      <section className="space-y-2.5">
+      {/* Recent vault documents — ledger list */}
+      <section className="space-y-3">
         <SectionHeader
           title={searchQuery.trim() ? `Matches (${searchResults.length})` : labels.recentDocs}
           action={
             <button
               type="button"
               onClick={() => navigate({ name: 'documents' })}
-              className="min-h-[36px] px-2 text-xs font-semibold text-[var(--pv-primary)]"
+              className="font-mono-tabular min-h-[36px] px-2 text-[10.5px] font-medium tracking-[0.1em] text-[var(--pv-primary)] uppercase"
             >
               See All ({db.documents.length})
             </button>
@@ -234,7 +313,7 @@ export const HomeScreen: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => navigate({ name: 'templates' })}
-                  className="ios-press min-h-[44px] rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+                  className="ios-press min-h-[44px] rounded-[14px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)]"
                 >
                   Browse Templates
                 </button>
@@ -242,23 +321,35 @@ export const HomeScreen: React.FC = () => {
             }
           />
         ) : (
-          <IosGroupedSection>
-            {visibleDocs.map((doc) => (
-              <IosListRow
+          <div className="pv-card overflow-hidden">
+            {visibleDocs.map((doc, index) => (
+              <button
                 key={doc.docId}
+                type="button"
                 onClick={() => navigate({ name: 'document_editor', docId: doc.docId })}
-                icon={<FileText className="h-4 w-4" />}
-                iconBgClass="bg-[var(--pv-primary-container)] text-[var(--pv-primary)]"
-                title={doc.title}
-                subtitle={
-                  <span className="font-mono-tabular">
+                className={`ios-press flex min-h-[66px] w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[var(--pv-surface-variant)]/55 sm:gap-4 sm:px-5 ${
+                  index > 0 ? 'border-t border-[var(--pv-separator)]' : ''
+                }`}
+              >
+                <span className="font-mono-tabular w-5 shrink-0 text-[10px] text-[var(--pv-text-muted)]">
+                  {String(index + 1).padStart(2, '0')}
+                </span>
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-[var(--pv-primary-container)] text-[var(--pv-primary)]">
+                  <FileText className="h-[17px] w-[17px]" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="pv-display block truncate text-[15px] font-semibold tracking-[-0.01em] text-[var(--pv-text)]">
+                    {doc.title}
+                  </span>
+                  <span className="font-mono-tabular mt-0.5 block truncate text-[10.5px] tracking-[0.02em] text-[var(--pv-text-muted)]">
                     {doc.type} · OCR {doc.ocrStatus} · {formatUtcDisplay(doc.updatedAt)} ·{' '}
                     {doc.originalSha256.slice(0, 8)}…
                   </span>
-                }
-              />
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-[var(--pv-text-muted)] opacity-70" />
+              </button>
             ))}
-          </IosGroupedSection>
+          </div>
         )}
       </section>
 

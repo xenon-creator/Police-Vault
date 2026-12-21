@@ -220,7 +220,7 @@ export const CaseVaultScreen: React.FC = () => {
             type="button"
             disabled={!canCreate}
             onClick={() => setShowCreateCase(true)}
-            className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[#090B0F] disabled:opacity-40"
+            className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[var(--pv-on-primary)] disabled:opacity-40"
           >
             <Plus className="h-4 w-4" />
             <span>New Case</span>
@@ -231,7 +231,7 @@ export const CaseVaultScreen: React.FC = () => {
               type="button"
               disabled={!canCreate}
               onClick={() => evidenceFileRef.current?.click()}
-              className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[#090B0F] disabled:opacity-40"
+              className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[var(--pv-on-primary)] disabled:opacity-40"
             >
               <Upload className="h-4 w-4" />
               <span>Import Evidence</span>
@@ -270,7 +270,7 @@ export const CaseVaultScreen: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setShowCreateCase(true)}
-                    className="ios-press min-h-[44px] rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+                    className="ios-press min-h-[44px] rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)]"
                   >
                     Create First Case
                   </button>
@@ -459,7 +459,7 @@ export const CaseVaultScreen: React.FC = () => {
                   type="button"
                   disabled={!canExport}
                   onClick={() => void exportCaseIndex('PDF')}
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-[8px] bg-[var(--pv-primary)] px-3 py-1 font-semibold text-[#090B0F] disabled:opacity-40"
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-[8px] bg-[var(--pv-primary-fill)] px-3 py-1 font-semibold text-[var(--pv-on-primary)] disabled:opacity-40"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>PDF</span>
@@ -613,7 +613,7 @@ export const CaseVaultScreen: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="min-h-[44px] rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+              className="min-h-[44px] rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)]"
             >
               Create Case
             </button>
@@ -660,7 +660,7 @@ export const CaseVaultScreen: React.FC = () => {
                     setLinkingCaseId(null);
                   }
                 }}
-                className="min-h-[44px] rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+                className="min-h-[44px] rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)]"
               >
                 Confirm Link
               </button>

@@ -153,7 +153,7 @@ export const OsintWorkspaceScreen: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowModal(true)}
-              className="ios-press inline-flex min-h-[42px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary)] px-4 text-xs font-semibold text-[#090B0F]"
+              className="ios-press inline-flex min-h-[42px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary-fill)] px-4 text-xs font-semibold text-[var(--pv-on-primary)]"
             >
               <Plus className="h-4 w-4" />
               <span>New OSINT Log</span>
@@ -341,7 +341,7 @@ export const OsintWorkspaceScreen: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="min-h-[42px] rounded-[10px] bg-[var(--pv-primary)] px-4 text-xs font-semibold text-[#090B0F]"
+              className="min-h-[42px] rounded-[10px] bg-[var(--pv-primary-fill)] px-4 text-xs font-semibold text-[var(--pv-on-primary)]"
             >
               <ShieldCheck className="mr-1 inline h-3.5 w-3.5" />
               Save Authorized Log

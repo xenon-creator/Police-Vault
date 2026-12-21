@@ -104,7 +104,7 @@ export const TemplatesScreen: React.FC = () => {
           type="button"
           disabled={!can('CREATE')}
           onClick={() => setShowBuilder(true)}
-          className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[#090B0F] disabled:opacity-40"
+          className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[var(--pv-on-primary)] disabled:opacity-40"
         >
           <Plus className="h-4 w-4" />
           <span>Custom Template</span>
@@ -276,7 +276,7 @@ export const TemplatesScreen: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="min-h-[44px] rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold text-[#090B0F]"
+              className="min-h-[44px] rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold text-[var(--pv-on-primary)]"
             >
               Save Template
             </button>
@@ -541,7 +541,7 @@ export const TemplateFillScreen: React.FC<{ templateId: string }> = ({ templateI
                 type="button"
                 onClick={() => void handleSaveDocx()}
                 disabled={saving || !can('CREATE')}
-                className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[#090B0F] disabled:opacity-50"
+                className="ios-press inline-flex min-h-[44px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[var(--pv-on-primary)] disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" />
                 <span>{saving ? 'Saving…' : 'Save DOCX to Vault'}</span>

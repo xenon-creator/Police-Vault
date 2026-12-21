@@ -139,7 +139,7 @@ export const RbacAdminScreen: React.FC = () => {
             type="button"
             disabled={!canManageUsers}
             onClick={handleOpenAddUser}
-            className="ios-press inline-flex min-h-[42px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary)] px-4 text-xs font-semibold text-[#090B0F] disabled:opacity-40"
+            className="ios-press inline-flex min-h-[42px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary-fill)] px-4 text-xs font-semibold text-[var(--pv-on-primary)] disabled:opacity-40"
           >
             <Plus className="h-4 w-4" />
             <span>Provision Officer</span>
@@ -408,7 +408,7 @@ export const RbacAdminScreen: React.FC = () => {
               </button>
               <button
                 type="submit"
-                className="min-h-[42px] rounded-[10px] bg-[var(--pv-primary)] px-4 text-xs font-semibold text-[#090B0F]"
+                className="min-h-[42px] rounded-[10px] bg-[var(--pv-primary-fill)] px-4 text-xs font-semibold text-[var(--pv-on-primary)]"
               >
                 <ShieldCheck className="mr-1 inline h-3.5 w-3.5" />
                 Provision Account

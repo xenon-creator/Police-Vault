@@ -20,10 +20,10 @@ export const DisclaimerBanner: React.FC<{
   className?: string;
 }> = ({ title, text, tone = 'info', className = '' }) => {
   const toneStyles: Record<BannerTone, string> = {
-    info: 'border-[var(--pv-border)] bg-[var(--pv-surface)] text-[var(--pv-text-secondary)]',
-    warning: 'border-[var(--pv-amber)]/35 bg-[var(--pv-amber)]/10 text-[var(--pv-text)]',
-    danger: 'border-[var(--pv-crimson)]/40 bg-[var(--pv-crimson)]/10 text-[var(--pv-text)]',
-    success: 'border-[var(--pv-emerald)]/40 bg-[var(--pv-emerald)]/10 text-[var(--pv-text)]',
+    info: 'bg-[var(--pv-surface)] text-[var(--pv-text-secondary)]',
+    warning: 'bg-[var(--pv-amber)]/10 text-[var(--pv-text)]',
+    danger: 'bg-[var(--pv-crimson)]/10 text-[var(--pv-text)]',
+    success: 'bg-[var(--pv-emerald)]/10 text-[var(--pv-text)]',
   };
   const iconColor: Record<BannerTone, string> = {
     info: 'text-[var(--pv-primary)]',
@@ -34,10 +34,10 @@ export const DisclaimerBanner: React.FC<{
   const Icon = tone === 'danger' ? ShieldAlert : tone === 'warning' ? AlertTriangle : tone === 'success' ? CheckCircle2 : Info;
 
   return (
-    <div className={`flex items-start gap-3 rounded-[14px] border px-4 py-3 text-[13px] leading-relaxed ${toneStyles[tone]} ${className}`}>
-      <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${iconColor[tone]}`} />
+    <div className={`flex items-start gap-3 rounded-[18px] border border-[var(--pv-card-border)] px-4 py-3.5 text-[13px] leading-[1.5] ${toneStyles[tone]} ${className}`}>
+      <Icon className={`mt-0.5 h-[18px] w-[18px] shrink-0 ${iconColor[tone]}`} />
       <div className="min-w-0 flex-1">
-        {title && <div className="mb-0.5 font-semibold text-[var(--pv-text)]">{title}</div>}
+        {title && <div className="mb-0.5 text-[13px] font-semibold tracking-[-0.01em] text-[var(--pv-text)]">{title}</div>}
         <p className="m-0">{text}</p>
       </div>
     </div>
@@ -86,8 +86,8 @@ export const SectionHeader: React.FC<{
 }> = ({ title, subtitle, action }) => (
   <div className="flex flex-wrap items-end justify-between gap-3 px-1">
     <div className="min-w-0">
-      <h2 className="text-[15px] font-semibold tracking-tight text-[var(--pv-text)]">{title}</h2>
-      {subtitle && <p className="mt-0.5 text-xs text-[var(--pv-text-muted)]">{subtitle}</p>}
+      <h2 className="pv-display text-[18px] font-bold tracking-[-0.02em] text-[var(--pv-text)]">{title}</h2>
+      {subtitle && <p className="mt-1 text-[12px] text-[var(--pv-text-muted)]">{subtitle}</p>}
     </div>
     {action && <div className="shrink-0">{action}</div>}
   </div>
@@ -99,19 +99,16 @@ export const IosGroupedSection: React.FC<{
   children: React.ReactNode;
   className?: string;
 }> = ({ header, footer, children, className = '' }) => (
-  <div className={`space-y-1.5 ${className}`}>
+  <div className={`space-y-2.5 ${className}`}>
     {header && (
-      <div className="px-4 text-xs font-medium tracking-tight text-[var(--pv-text-muted)]">
-        {header}
+      <div className="flex items-center gap-2.5 px-2">
+        <span className="pv-eyebrow">{header}</span>
+        <span className="h-px flex-1 bg-[var(--pv-separator)]" />
       </div>
     )}
-    <div className="divide-y divide-[var(--pv-border)] overflow-hidden rounded-[16px] border border-[var(--pv-border)]/70 bg-[var(--pv-surface)]">
-      {children}
-    </div>
+    <div className="pv-card divide-y divide-[var(--pv-separator)] overflow-hidden">{children}</div>
     {footer && (
-      <div className="px-4 text-[11px] leading-snug text-[var(--pv-text-muted)]">
-        {footer}
-      </div>
+      <div className="px-3 text-[12px] leading-snug text-[var(--pv-text-muted)]">{footer}</div>
     )}
   </div>
 );
@@ -138,26 +135,26 @@ export const IosListRow: React.FC<{
   return (
     <Tag
       {...(onClick ? { type: 'button' as const, onClick } : {})}
-      className={`ios-press flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left ${
-        onClick ? 'cursor-pointer transition-colors hover:bg-[var(--pv-surface-variant)]/50' : ''
+      className={`ios-press flex min-h-[60px] w-full items-center gap-3.5 px-4 py-3 text-left ${
+        onClick ? 'cursor-pointer transition-colors hover:bg-[var(--pv-surface-variant)]/55' : ''
       }`}
     >
       {icon && (
         <div
-          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] ${iconBgClass}`}
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] ${iconBgClass}`}
         >
           {icon}
         </div>
       )}
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[15px] font-medium text-[var(--pv-text)]">{title}</div>
+        <div className="pv-display truncate text-[15px] font-semibold tracking-[-0.015em] text-[var(--pv-text)]">{title}</div>
         {subtitle && (
-          <div className="mt-0.5 text-xs leading-snug text-[var(--pv-text-muted)]">{subtitle}</div>
+          <div className="mt-0.5 text-[12.5px] leading-snug text-[var(--pv-text-muted)]">{subtitle}</div>
         )}
       </div>
-      {trailing && <div className="shrink-0 text-xs text-[var(--pv-text-muted)]">{trailing}</div>}
+      {trailing && <div className="shrink-0 text-[12.5px] text-[var(--pv-text-muted)]">{trailing}</div>}
       {shouldShowChevron && (
-        <ChevronRight className="h-4 w-4 shrink-0 text-[var(--pv-text-muted)]/75" />
+        <ChevronRight className="h-4 w-4 shrink-0 text-[var(--pv-text-muted)] opacity-70" />
       )}
     </Tag>
   );
@@ -178,7 +175,7 @@ export function IosSegmentedControl<T extends string | number>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-[11px] bg-[var(--pv-fill)] p-1"
+      className="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-full border border-[var(--pv-card-border)] bg-[var(--pv-fill-2)] p-1"
     >
       {options.map((opt) => {
         const active = opt.value === value;
@@ -189,9 +186,9 @@ export function IosSegmentedControl<T extends string | number>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(opt.value)}
-            className={`min-h-[36px] rounded-[8px] px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-all ${
+            className={`min-h-[36px] rounded-full px-3.5 py-1.5 text-[12.5px] font-semibold tracking-[-0.01em] whitespace-nowrap transition-all ${
               active
-                ? 'bg-[var(--pv-surface-variant)] text-[var(--pv-text)] shadow-sm'
+                ? 'bg-[var(--pv-surface)] text-[var(--pv-primary)] shadow-[0_1px_2px_rgba(0,0,0,0.18),0_4px_10px_rgba(0,0,0,0.1)]'
                 : 'text-[var(--pv-text-muted)] hover:text-[var(--pv-text)]'
             }`}
           >
@@ -216,19 +213,19 @@ export const IosSwitch: React.FC<{
     aria-checked={checked}
     disabled={disabled}
     onClick={() => onChange(!checked)}
-    className="flex min-h-[52px] w-full items-center justify-between gap-4 px-4 py-3 text-left transition-colors hover:bg-[var(--pv-surface-variant)]/40 disabled:cursor-not-allowed disabled:opacity-50"
+    className="flex min-h-[54px] w-full items-center justify-between gap-4 px-4 py-3 text-left transition-colors hover:bg-[var(--pv-surface-variant)]/40 disabled:cursor-not-allowed disabled:opacity-50"
   >
     <div className="min-w-0 flex-1">
-      <div className="text-[14px] font-medium text-[var(--pv-text)]">{label}</div>
-      {description && <div className="mt-0.5 text-xs text-[var(--pv-text-muted)]">{description}</div>}
+      <div className="text-[15px] font-semibold tracking-[-0.01em] text-[var(--pv-text)]">{label}</div>
+      {description && <div className="mt-0.5 text-[12.5px] leading-snug text-[var(--pv-text-muted)]">{description}</div>}
     </div>
     <span
-      className={`relative inline-flex h-[30px] w-[50px] shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ${
-        checked ? 'bg-[var(--pv-emerald)]' : 'bg-[var(--pv-fill)]'
+      className={`relative inline-flex h-[31px] w-[51px] shrink-0 items-center rounded-full p-[2px] transition-colors duration-200 ${
+        checked ? 'bg-[var(--pv-positive-fill)]' : 'bg-[var(--pv-fill)]'
       }`}
     >
       <span
-        className={`h-[26px] w-[26px] rounded-full bg-white shadow-md transition-transform duration-200 ${
+        className={`h-[27px] w-[27px] rounded-full bg-white shadow-[0_3px_8px_rgba(0,0,0,0.18),0_1px_1px_rgba(0,0,0,0.12)] transition-transform duration-200 ${
           checked ? 'translate-x-[20px]' : 'translate-x-0'
         }`}
       />
@@ -242,20 +239,20 @@ export const IosSearchBar: React.FC<{
   placeholder?: string;
 }> = ({ value, onChange, placeholder = 'Search…' }) => (
   <div className="relative">
-    <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--pv-text-muted)]" />
+    <Search className="pointer-events-none absolute top-1/2 left-3.5 h-[17px] w-[17px] -translate-y-1/2 text-[var(--pv-text-muted)]" />
     <input
       type="text"
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
-      className="min-h-[44px] w-full rounded-[12px] bg-[var(--pv-fill)] py-2 pr-10 pl-10 text-[15px] text-[var(--pv-text)] placeholder-[var(--pv-text-muted)] outline-none ring-1 ring-transparent transition-all focus:ring-[var(--pv-primary)]"
+      className="min-h-[48px] w-full rounded-[16px] border border-[var(--pv-card-border)] bg-[var(--pv-surface)] py-2 pr-10 pl-10 text-[15px] text-[var(--pv-text)] placeholder-[var(--pv-text-muted)] outline-none transition-all focus:border-[var(--pv-primary)]/50 focus:ring-2 focus:ring-[var(--pv-primary)]/25"
     />
     {value && (
       <button
         type="button"
         onClick={() => onChange('')}
         aria-label="Clear search"
-        className="absolute top-1/2 right-2.5 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-[var(--pv-text-muted)]/30 text-[var(--pv-text)]"
+        className="absolute top-1/2 right-2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-[var(--pv-text-muted)] hover:text-[var(--pv-text)]"
       >
         <X className="h-3.5 w-3.5" />
       </button>
@@ -277,8 +274,8 @@ export const MetricReadout: React.FC<{
   };
   return (
     <div className="px-1">
-      <div className="text-[11px] font-medium text-[var(--pv-text-muted)]">{label}</div>
-      <div className={`font-mono-tabular mt-0.5 text-2xl font-bold tracking-tight ${colorMap[accent]}`}>
+      <div className="pv-eyebrow text-[9.5px] sm:text-[10px]">{label}</div>
+      <div className={`pv-display mt-2 text-[28px] leading-none font-extrabold tracking-[-0.04em] sm:text-[34px] ${colorMap[accent]}`}>
         {value}
       </div>
     </div>
@@ -291,12 +288,12 @@ export const EmptyVaultState: React.FC<{
   description: string;
   action?: React.ReactNode;
 }> = ({ icon, title, description, action }) => (
-  <div className="flex flex-col items-center justify-center rounded-[18px] border border-[var(--pv-border)]/60 bg-[var(--pv-surface)]/60 px-6 py-10 text-center">
-    <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-[14px] bg-[var(--pv-primary-container)] text-[var(--pv-primary)]">
+  <div className="pv-card flex flex-col items-center justify-center px-6 py-12 text-center">
+    <div className="mb-3.5 flex h-12 w-12 items-center justify-center rounded-[15px] bg-[var(--pv-primary-container)] text-[var(--pv-primary)]">
       {icon}
     </div>
-    <h3 className="text-[15px] font-semibold text-[var(--pv-text)]">{title}</h3>
-    <p className="mt-1 max-w-sm text-xs leading-relaxed text-[var(--pv-text-muted)]">{description}</p>
+    <h3 className="pv-display text-[17px] font-bold tracking-[-0.02em] text-[var(--pv-text)]">{title}</h3>
+    <p className="mt-1.5 max-w-sm text-[13px] leading-relaxed text-[var(--pv-text-muted)]">{description}</p>
     {action && <div className="mt-4">{action}</div>}
   </div>
 );
@@ -323,31 +320,31 @@ export const ModalDialog: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-4"
+      className="pv-fade-in fixed inset-0 z-50 flex items-end justify-center bg-[var(--pv-sheet-scrim)] backdrop-blur-md sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={title}
       onClick={onClose}
     >
       <div
-        className={`ios-sheet-enter flex max-h-[90vh] w-full flex-col rounded-t-[26px] border border-[var(--pv-border)] bg-[var(--pv-surface)] shadow-2xl sm:rounded-[22px] ${maxWidthClass}`}
+        className={`ios-sheet-enter flex max-h-[90vh] w-full flex-col rounded-t-[32px] border border-[var(--pv-card-border)] bg-[var(--pv-surface)] shadow-[0_-10px_44px_rgba(0,0,0,0.32)] sm:rounded-[28px] ${maxWidthClass}`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* iOS Sheet Grab Handle on Mobile */}
         <div className="flex justify-center pt-2.5 pb-1 sm:hidden">
-          <div className="h-1 w-9 rounded-full bg-[var(--pv-border)]" />
+          <div className="h-[5px] w-9 rounded-full bg-[var(--pv-text-muted)]/45" />
         </div>
 
-        <div className="flex items-start justify-between gap-4 border-b border-[var(--pv-border)] px-5 py-3.5">
+        <div className="flex items-start justify-between gap-4 border-b border-[var(--pv-separator)] px-5 pt-3 pb-4 sm:pt-4">
           <div className="min-w-0">
-            <h3 className="text-[16px] font-semibold tracking-tight text-[var(--pv-text)]">{title}</h3>
-            {subtitle && <p className="mt-0.5 text-xs text-[var(--pv-text-muted)]">{subtitle}</p>}
+            <h3 className="pv-display text-[18px] font-bold tracking-[-0.02em] text-[var(--pv-text)]">{title}</h3>
+            {subtitle && <p className="mt-0.5 text-[12.5px] text-[var(--pv-text-muted)]">{subtitle}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close sheet"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--pv-fill)] text-[var(--pv-text-secondary)] hover:text-[var(--pv-text)]"
+            className="ios-press flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--pv-card-border)] bg-[var(--pv-fill-2)] text-[var(--pv-text-secondary)] hover:text-[var(--pv-text)]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -356,7 +353,7 @@ export const ModalDialog: React.FC<{
         <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
 
         {footer && (
-          <div className="pb-safe flex flex-wrap items-center justify-end gap-2.5 border-t border-[var(--pv-border)] px-5 py-3.5">
+          <div className="pb-safe flex flex-wrap items-center justify-end gap-2.5 border-t border-[var(--pv-separator)] px-5 pt-3.5 pb-4">
             {footer}
           </div>
         )}
@@ -378,16 +375,16 @@ export const ToastBanner: React.FC<{
   if (!message) return null;
 
   return (
-    <div className="ios-sheet-enter fixed inset-x-4 bottom-20 z-50 mx-auto flex max-w-md items-center gap-3 rounded-full border border-[var(--pv-border)] bg-[var(--pv-glass)] px-4 py-2.5 text-xs text-[var(--pv-text)] shadow-2xl backdrop-blur-xl md:right-5 md:left-auto md:bottom-5">
-      <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--pv-primary)]" />
+    <div className="ios-sheet-enter fixed inset-x-4 bottom-[calc(env(safe-area-inset-bottom,0px)+96px)] z-50 mx-auto flex max-w-md items-center gap-3 rounded-[20px] border border-[var(--pv-border)]/70 bg-[var(--pv-glass)] px-4 py-3 text-[13px] text-[var(--pv-text)] shadow-[0_14px_44px_rgba(0,0,0,0.32)] backdrop-blur-2xl backdrop-saturate-150 lg:bottom-6 lg:right-6 lg:left-auto">
+      <CheckCircle2 className="h-[18px] w-[18px] shrink-0 text-[var(--pv-primary)]" />
       <span className="flex-1 leading-snug">{message}</span>
       <button
         type="button"
         onClick={onDismiss}
         aria-label="Dismiss notification"
-        className="flex h-6 w-6 items-center justify-center rounded-full text-[var(--pv-text-muted)] hover:text-[var(--pv-text)]"
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--pv-text-muted)] hover:text-[var(--pv-text)]"
       >
-        <X className="h-3.5 w-3.5" />
+        <X className="h-4 w-4" />
       </button>
     </div>
   );

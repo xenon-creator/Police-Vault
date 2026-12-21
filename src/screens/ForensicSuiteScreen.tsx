@@ -385,7 +385,7 @@ export const ForensicSuiteScreen: React.FC = () => {
                 type="button"
                 disabled={busy}
                 onClick={() => csvInputRef.current?.click()}
-                className="ios-press inline-flex min-h-[42px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[#090B0F]"
+                className="ios-press inline-flex min-h-[42px] items-center gap-1.5 rounded-[12px] bg-[var(--pv-primary-fill)] px-4 py-2 text-xs font-semibold whitespace-nowrap text-[var(--pv-on-primary)]"
               >
                 <FileSpreadsheet className="h-4 w-4" />
                 <span>{busy ? 'Importing…' : `Import ${importKind}`}</span>
@@ -537,7 +537,7 @@ export const ForensicSuiteScreen: React.FC = () => {
                         <div className="flex h-28 w-full items-end">
                           <div
                             title={`Hour ${hr}:00 UTC — ${cnt} call(s)`}
-                            className="w-full rounded-t bg-[var(--pv-primary)]/90 transition-all"
+                            className="w-full rounded-t bg-[var(--pv-primary-fill)]/90 transition-all"
                             style={{ height: `${Math.max(cnt > 0 ? 10 : 2, (cnt / maxHourly) * 100)}%` }}
                           />
                         </div>
@@ -884,7 +884,7 @@ export const ForensicSuiteScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={() => metaInputRef.current?.click()}
-                className="ios-press min-h-[40px] rounded-[10px] bg-[var(--pv-primary)] px-3.5 py-1.5 text-xs font-semibold text-[#090B0F]"
+                className="ios-press min-h-[40px] rounded-[10px] bg-[var(--pv-primary-fill)] px-3.5 py-1.5 text-xs font-semibold text-[var(--pv-on-primary)]"
               >
                 Select File to Inspect
               </button>
@@ -981,7 +981,7 @@ export const ForensicSuiteScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setEmailResult(analyzeEmailHeaders(rawEmailHeaders))}
-                className="ios-press min-h-[40px] rounded-[10px] bg-[var(--pv-primary)] px-3.5 py-1.5 text-xs font-semibold text-[#090B0F]"
+                className="ios-press min-h-[40px] rounded-[10px] bg-[var(--pv-primary-fill)] px-3.5 py-1.5 text-xs font-semibold text-[var(--pv-on-primary)]"
               >
                 Parse RFC-5322 Headers
               </button>
@@ -1037,7 +1037,7 @@ export const ForensicSuiteScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setUrlResult(analyzeUrlDomainIp(urlOrIpInput))}
-                className="ios-press min-h-[42px] rounded-[10px] bg-[var(--pv-primary)] px-4 text-xs font-semibold text-[#090B0F]"
+                className="ios-press min-h-[42px] rounded-[10px] bg-[var(--pv-primary-fill)] px-4 text-xs font-semibold text-[var(--pv-on-primary)]"
               >
                 Analyze Offline
               </button>
